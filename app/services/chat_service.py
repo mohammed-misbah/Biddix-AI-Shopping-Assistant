@@ -190,7 +190,10 @@ class ChatService:
         )
 
         if gemini_first:
-            answer = render_reply(intent, products)
+            answer = (
+                "Which coin do you mean? You can give its name or list number."
+                if action == "clarify_stock" else render_reply(intent, products)
+            )
             gemini_ms = intent_ms
         else:
             gemini_started = time.perf_counter()
@@ -470,12 +473,38 @@ class ChatService:
                     explicit_max,
                 )
 
+        if explicit_max is not None and filters.max_price == explicit_max:
+            filters.max_price_inclusive = False
+
         if kind == "availability":
             filters.in_stock = False
+            if not intent.get("multiple_stock") and scope != "named_products":
+                if len(products) != 1:
+                    if focused_product and not requested_ids:
+                        products = [focused_product]
+                    else:
+                        return [], mode, "clarify_stock", None
+
+        # New budget suggestions may need a wider search. Never substitute
+        # products for a named item or a question limited to earlier cards.
+        budget_search = (
+            filters.max_price is not None
+            and kind in {"follow_up", "recommendation", "product_search", "catalog_list"}
+            and scope != "named_products"
+            and not intent.get("previous_only")
+        )
         if products:
             products = [p for p in products if retrieval_service._passes_filters(p, filters)]
             if not products:
-                return [], mode, "none", None
+                if not budget_search:
+                    return [], mode, "none", None
+                used_previous = False
+                if kind == "follow_up":
+                    kind = "recommendation"
+        elif intent.get("previous_only"):
+            return [], mode, "none", None
+        elif budget_search:
+            used_previous = False
 
         # Fetch real catalog products.
         if not products:
