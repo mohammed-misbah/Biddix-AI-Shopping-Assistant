@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.services.catalog_reply import COLLECTION_THEMES
 from app.core.exceptions import (
     LLMServiceError,
     LLMTimeoutError,
@@ -108,6 +109,12 @@ class LLMService:
             ),
         }
 
+        # Supply the actual artwork description for the subject of a follow-up.
+        if focused_product:
+            context["focused_product"]["description"] = str(
+                focused_product.get("description") or ""
+            )[:500]
+
         prompt = f"""
 You are the request-understanding assistant
 for Biddix, an AI shopping concierge.
@@ -187,6 +194,8 @@ Return ONE JSON object with these fields:
   "comparison_count": null,
   "response_style": "normal",
   "answer": "",
+  "motif": "",
+  "collection_themes": [],
   "fields": ["price", "material", "weight", "purity"]
 }}
 
@@ -228,6 +237,15 @@ Plan the final reply in this same call.
   numbers, stock or links in answer. Leave it empty for factual questions.
 - fields lists requested facts from price, material, year, weight, purity,
   description, availability. Include description for explanations and details.
+- When the user wants to understand the appeal of a particular coin,
+  e.g. "Why would someone collect this coin?" or "What makes it special?",
+  use product_detail with fields ["collector_appeal"], count 1. Resolve
+  "this coin" to focused_product. This is different from asking about
+  collecting in general. Leave answer empty. Copy the noun phrase naming
+  the depicted subject verbatim from the selected description into motif,
+  including its article, without the verb or trailing punctuation.
+  Pick up to two fitting collection_themes from {json.dumps(COLLECTION_THEMES)}.
+  If unsure leave motif and themes empty. Do not infer rarity or investment value.
 - For a single recommendation or a named product set count to 1.
 - For a named product outside the conversation use named_products scope
   with its distinctive name in search_query. For ordinal references
@@ -627,7 +645,15 @@ Return valid JSON only.
         fields = data.get("fields")
         if not isinstance(fields, list):
             fields = []
+        motif = data.get("motif")
+        themes = data.get("collection_themes")
+        if not isinstance(themes, list):
+            themes = []
         return {
+            "motif": motif.strip().rstrip(".") if isinstance(motif, str) else "",
+            "collection_themes": list(dict.fromkeys(
+                theme for theme in themes if theme in COLLECTION_THEMES
+            ))[:2],
             "answer": reply[:4000],
             "fields": [key for key in fields[:10] if isinstance(key, str)],
             "intent": intent,

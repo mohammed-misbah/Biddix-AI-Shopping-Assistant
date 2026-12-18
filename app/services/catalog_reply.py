@@ -13,6 +13,49 @@ def availability(product):
     return "Availability unconfirmed"
 
 
+# These are suggestions for organizing a collection, never claims about
+# provenance, scarcity, future value or stock.
+COLLECTION_THEMES = (
+    "landscapes", "the night sky", "wildlife", "architecture", "local history",
+    "maritime traditions", "cultural heritage", "national symbols", "sport",
+    "historic events", "transport", "plants", "art and design",
+)
+
+
+def collector_reply(intent, product):
+    name = product["name"]
+    description = str(product.get("description") or "").strip()
+    motif = intent.get("motif")
+    # Only quote a continuous phrase from the product actually selected.
+    # Ignore any free-form model claims, including those from earlier turns.
+    match = None
+    if isinstance(motif, str) and 3 <= len(motif) <= 120:
+        match = re.search(r"(?<!\w)" + re.escape(motif) + r"(?!\w)",
+                          description, re.IGNORECASE)
+
+    if match:
+        lines = [f"The {name} stands out for its depiction of {match.group()}."]
+        themes = intent.get("collection_themes", [])
+        if themes:
+            lines.append("It would fit nicely in a collection focused on "
+                         + " or ".join(themes) + ".")
+        else:
+            lines.append("For someone who collects coin art, that design could "
+                         "be the reason to choose this piece.")
+    else:
+        lines = [f"Someone who collects coins for their designs might choose the {name}."]
+        if description:
+            lines.append(description.rstrip(".") + ".")
+
+    if intent.get("response_style") not in {"brief", "very_brief"}:
+        price, currency = product.get("price"), product.get("currency")
+        material, purity = product.get("material"), product.get("purity")
+        if price is not None and currency and material and purity not in (None, "", "N/A"):
+            lines.append(f"At {currency} {price}, it could also be a starting point "
+                         f"for a collection of {purity} pure {material.lower()} coins.")
+    return " ".join(lines)
+
+
 def render_reply(intent, products):
     kind = intent["intent"]
     intro = intent.get("answer", "").strip()
@@ -22,6 +65,9 @@ def render_reply(intent, products):
         return "I couldn't confirm a match. Could you share the name or adjust the filters?"
 
     fields = set(intent.get("fields", []))
+    if (len(products) == 1 and "collector_appeal" in fields
+            and kind in {"product_detail", "follow_up", "product_search"}):
+        return collector_reply(intent, products[0])
     if kind == "availability":
         fields = {"availability"}
     elif kind == "cheapest":
