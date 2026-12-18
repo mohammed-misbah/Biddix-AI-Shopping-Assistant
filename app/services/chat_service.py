@@ -464,6 +464,31 @@ class ChatService:
         # even if Gemini forgets to extract it.
         explicit_max = self._explicit_max_price(message)
 
+        # A relative request imposes a second strict ceiling. Use the
+        # verified reference price even when the stated budget is higher.
+        relative = intent.get("cheaper_than_reference") or re.search(
+            r"\b(?:cheaper|less expensive|more affordable)\b"
+            r"(?!\s+than\s*(?:aed|dhs?|dirhams?)?\s*\d)",
+            message, re.IGNORECASE,
+        )
+        if relative and kind in {"recommendation", "product_search", "follow_up",
+                                 "catalog_list", "cheapest"}:
+            reference = products[0] if requested_ids and len(products) == 1 else focused_product
+            if not reference and len(selected_products or previous_products) == 1:
+                reference = (selected_products or previous_products)[0]
+            if reference and reference.get("currency") == "AED":
+                try:
+                    price = float(reference["price"])
+                except (KeyError, TypeError, ValueError):
+                    return [], mode, "none", None
+                explicit_max = price if explicit_max is None else min(price, explicit_max)
+                if not intent.get("previous_only"):
+                    # The reference is a comparison point, not a candidate.
+                    products = []
+                    used_previous = False
+                    kind = "recommendation"
+                    limit = count or 1
+
         if explicit_max is not None:
             if filters.max_price is None:
                 filters.max_price = explicit_max

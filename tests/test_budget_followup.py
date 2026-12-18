@@ -55,3 +55,41 @@ def test_explicit_previous_only_does_not_expand(monkeypatch):
         "previous_only": True,
     })
     assert not ask("Of those only, are any under AED 300?")["products"]
+
+
+def focus(monkeypatch, product_id, *plans):
+    seed_gifts(monkeypatch, *plans)
+    coin, = retrieval_service.get_products_by_ids([product_id])
+    conversation_service.set_focused_product("demo", coin)
+
+
+def test_cheaper_than_current_gift_even_with_larger_budget(monkeypatch):
+    focus(monkeypatch, "COIN-013", {
+        "intent": "recommendation", "reference_scope": "focused_product",
+        "filters": {"max_price": 300}, "search_query": "birthday gift",
+    }, {"intent": "availability", "reference_scope": "focused_product"})
+    result = ask("Can you suggest something cheaper, preferably under AED 300?")
+    coin, = result["products"]
+    assert coin["product_id"] != "COIN-013"
+    assert coin["price"] < 120
+    assert ask("Is that coin in stock?")["products"] == [coin]
+
+
+def test_relative_price_without_digits_and_no_lower_match(monkeypatch):
+    focus(monkeypatch, "COIN-033", {
+        "intent": "recommendation", "cheaper_than_reference": True,
+        "search_query": "birthday gift",
+    })
+    result = ask("Could I spend a little less?")
+    assert not result["products"]
+    assert "couldn't" in result["answer"]
+
+
+def test_absolute_budget_is_not_relative(monkeypatch):
+    focus(monkeypatch, "COIN-033", {
+        "intent": "product_search", "search_query": "silver",
+        "filters": {"material": "silver"},
+    })
+    result = ask("Show me silver cheaper than AED 300")
+    assert result["products"]
+    assert all(85 < p["price"] < 300 for p in result["products"])

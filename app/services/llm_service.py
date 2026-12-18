@@ -189,6 +189,7 @@ Return ONE JSON object with these fields:
   }},
   "reference_scope": "none",
   "previous_only": false,
+  "cheaper_than_reference": false,
   "multiple_stock": false,
   "referenced_product_ids": [],
   "comparison_count": null,
@@ -252,6 +253,10 @@ Plan the final reply in this same call.
   return the corresponding ID from previous_products, preserving order.
 - For cheaper alternatives use recommendation and keep the occasion and
   relevant filters. A request for something cheaper means one suggestion.
+  Set cheaper_than_reference true when the customer wants to spend less
+  than the previous suggestion, even when another budget is given.
+  Keep max_price for the customer's explicit budget. For "cheaper than
+  AED 300" alone the comparison is to a number, so set the flag false.
   Set previous_only true only if restricted to the earlier items.
 - For stock questions use availability. Set multiple_stock true only for
   explicit plural requests. Never guess an ID for an ambiguous singular.
@@ -664,6 +669,7 @@ Return valid JSON only.
             "filters": filters,
             "reference_scope": scope,
             "previous_only": data.get("previous_only") is True,
+            "cheaper_than_reference": data.get("cheaper_than_reference") is True,
             "multiple_stock": data.get("multiple_stock") is True,
             "referenced_product_ids": (
                 product_ids
