@@ -1,0 +1,119 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from app.services.chat_service import chat_service
+from app.services.conversation_service import conversation_service, CatalogFilters
+from app.services.llm_service import llm_service
+from app.services.retrieval_service import retrieval_service
+from app.services.verified_answers import country_values, today
+from schemas.chat import ChatResponse
+from tests.test_chat_regression import FakeRedis
+
+
+def setup_chat(monkeypatch, *replies):
+    monkeypatch.setenv("BIDDIX_GEMINI_FIRST", "1")
+    monkeypatch.setattr(conversation_service, "redis", FakeRedis())
+    calls = []
+    responses = iter(replies)
+
+    async def post(url, **kwargs):
+        calls.append(kwargs["json"])
+        response = next(responses)
+        if response is None:
+            raise httpx.ReadTimeout("timeout")
+        if "intent" in response:
+            response = {"content": {"parts": [{"text": json.dumps(response)}]}}
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"candidates": [response]})
+
+    monkeypatch.setattr(llm_service.client, "post", post)
+    return calls
+
+
+def ask(message):
+    result = asyncio.run(chat_service.chat(message, session_id="demo"))
+    return ChatResponse(**result)
+
+
+@pytest.mark.parametrize("message,filters,expected", [
+    ("i need american coin", {}, "United States"),
+    ("I need American coins", {"country": "USA"}, "United States"),
+    ("Coins from Japan?", {"country": "Japan"}, "Japan"),
+    ("Show me a penguin coin", {"required_terms": ["penguin"]}, "penguin"),
+])
+def test_no_unrelated_list_or_stale_focus(monkeypatch, message, filters, expected):
+    calls = setup_chat(monkeypatch, {"intent": "catalog_list", "count": 5},
+                       {"intent": "catalog_list", "filters": filters})
+    first = ask("Show five products")
+    assert len(first.products) == 5
+    conversation_service.set_focused_product("demo", first.products[0].model_dump())
+    response = ask(message)
+    assert expected in response.answer and not response.products
+    assert "out of stock" not in response.answer.lower()
+    assert not conversation_service.get_last_result_product_ids("demo")
+    assert not conversation_service.get_focused_product_id("demo")
+    assert len(calls) == 2
+
+
+def test_origin_requires_evidence_not_eagle_art():
+    filters = CatalogFilters(facets={"country": country_values("United States")})
+    product = {"name": "American Eagle design", "price": 350}
+    matches = retrieval_service._passes_filters
+    assert not matches(product, filters)
+    assert not matches(dict(product, country="Canada"), filters)
+    assert matches(dict(product, country="USA"), filters)
+
+
+def test_required_design_and_budget(monkeypatch):
+    setup_chat(monkeypatch, {"intent": "product_search", "search_query": "dragon",
+                             "filters": {"required_terms": ["dragon"], "max_price": 500}})
+    result = ask("Dragon coins under 500")
+    assert result.products
+    assert all(p.price < 500 and "dragon" in p.name.lower() for p in result.products)
+
+
+def test_search_answer_and_sources_replace_stale_draft(monkeypatch):
+    question = "Who is the current president of USA?"
+    answer = "Verified test answer."
+    evidence = {
+        "webSearchQueries": ["current officeholder"],
+        "groundingChunks": [{"web": {"uri": "https://example.org/office", "title": "Office"}}],
+        "groundingSupports": [{"segment": {"text": answer}, "groundingChunkIndices": [0]}],
+        "searchEntryPoint": {"renderedContent": "<div>Suggestions</div>"},
+    }
+    calls = setup_chat(monkeypatch, {"intent": "knowledge", "answer": "As of 2024..."},
+                       {"content": {"parts": [{"text": answer}]}, "groundingMetadata": evidence})
+    response = ask(question)
+    assert response.answer == answer and not response.products
+    assert response.sources[0].url == "https://example.org/office"
+    assert response.search_suggestions == "<div>Suggestions</div>"
+    assert "tools" not in calls[0] and calls[1]["tools"] == [{"googleSearch": {}}]
+    assert today() in calls[1]["contents"][0]["parts"][0]["text"]
+    assert conversation_service.get_history("demo")[-1].content == answer
+
+
+@pytest.mark.parametrize("reply", [
+    None,
+    {"content": {"parts": [{"text": "Unsupported answer"}]}},
+    {"content": {"parts": [{"text": "False claim. Other fact."}]},
+     "groundingMetadata": {"webSearchQueries": ["office"],
+                           "groundingChunks": [{"web": {"uri": "https://example.org"}}],
+                           "groundingSupports": [{"segment": {"text": "Other fact."},
+                                                  "groundingChunkIndices": [0]}]}},
+])
+def test_freshness_failure_never_returns_stale_text(monkeypatch, reply):
+    setup_chat(monkeypatch, {"intent": "knowledge", "answer": "Old fact",
+                             "needs_live_search": True, "public_question": "Who leads the team?"},
+               reply)
+    response = ask("Who leads the team?")
+    assert "couldn't verify" in response.answer
+    assert not response.products and not response.sources
+
+
+def test_stable_knowledge_stays_one_call(monkeypatch):
+    calls = setup_chat(monkeypatch, {"intent": "knowledge", "answer": "A themed coin."})
+    assert ask("What is a commemorative coin?").answer == "A themed coin."
+    assert len(calls) == 1

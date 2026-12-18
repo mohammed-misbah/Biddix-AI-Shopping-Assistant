@@ -61,6 +61,16 @@ def render_reply(intent, products):
     if kind == "knowledge":
         return intent.get("answer", "").strip()
     if not products:
+        country = intent.get("requested_country")
+        if country:
+            article = "the " if country in {"United States", "United Kingdom", "United Arab Emirates"} else ""
+            return (f"I couldn't verify a matching coin from {article}{country} in our catalog. "
+                    "A coin’s design alone doesn’t tell us where it was issued. "
+                    "Do you have a denomination or year in mind?")
+        terms = (intent.get("filters") or {}).get("required_terms")
+        if terms:
+            return ("I couldn't find a verified match for “" + " ".join(terms)
+                    + "” in our catalog. Would you like to try a different design?")
         return "I couldn't confirm a match. Could you share the name or adjust the filters?"
 
     fields = set(intent.get("fields", []))

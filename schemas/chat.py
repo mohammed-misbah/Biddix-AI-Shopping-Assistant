@@ -67,7 +67,15 @@ class FeedbackRequest(BaseModel):
     helpful: StrictBool
 
 
+class WebSource(BaseModel):
+    title: str
+    url: str
+
+
 class ChatResponse(BaseModel):
+    sources: list[WebSource] = Field(default_factory=list)
+    search_suggestions: str = ""
+
     message_id: str
 
     answer: str

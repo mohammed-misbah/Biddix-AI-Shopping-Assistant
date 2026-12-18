@@ -571,6 +571,22 @@
 
 
 
+        function webSources(message) {
+            const links = (message.sources || [])
+                .filter(item => /^https:\/\//i.test(item.url))
+                .map(item => `<a href="${escapeHTML(item.url)}" target="_blank"
+                    rel="noopener noreferrer">${escapeHTML(item.title)}</a>`);
+            if (!links.length) return '';
+            // Isolate Google's suggestions from the chat document and session.
+            const suggestions = message.search_suggestions
+                ? `<iframe title="Google Search suggestions"
+                     sandbox="allow-popups allow-popups-to-escape-sandbox"
+                     referrerpolicy="no-referrer" width="100%" height="110"
+                     style="border:0" srcdoc="${escapeHTML(message.search_suggestions)}"></iframe>`
+                : '';
+            return `<small>Sources · ${links.join(' · ')}</small>${suggestions}`;
+        }
+
         const ConciergeResponse =
             message => `
                 <section class="bx-response">
@@ -582,6 +598,7 @@
                     <p>
                         ${escapeHTML(message.answer)}
                     </p>
+                    ${webSources(message)}
 
                     ${
                         message.comparison

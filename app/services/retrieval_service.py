@@ -542,6 +542,14 @@ class RetrievalService:
         for field, requested_values in (
             filters.facets.items()
         ):
+            if field == "required_terms":
+                text = " ".join(str(product.get(key) or "") for key in
+                                ("name", "description", "theme", "category", "region", "era"))
+                if not all(self._contains_phrase(text, term) or
+                           self._contains_phrase(text, term + "s")
+                           for term in requested_values):
+                    return False
+                continue
             product_value = product.get(field)
 
             if product_value is None:
