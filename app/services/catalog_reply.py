@@ -58,9 +58,8 @@ def collector_reply(intent, product):
 
 def render_reply(intent, products):
     kind = intent["intent"]
-    intro = intent.get("answer", "").strip()
     if kind == "knowledge":
-        return intro
+        return intent.get("answer", "").strip()
     if not products:
         return "I couldn't confirm a match. Could you share the name or adjust the filters?"
 
@@ -80,15 +79,17 @@ def render_reply(intent, products):
         if kind in {"product_detail", "follow_up"}:
             fields.add("description")
 
-    # Only allow short introductions. Grounding also checks the final reply.
-    if len(intro) > 320 or re.search(
-        r"\d|https?://|/products|\b(?:aed|dirhams?|stock|available|sold out|"
-        r"unavailable|reserve|discount|guaranteed)\b", intro, re.I
-    ):
-        intro = ""
-    lines = [intro] if intro else []
+    # The plan precedes retrieval. Its prose may describe a different coin.
+    # Render every catalog claim from the final selection, including the lead.
+    lines = []
+    if kind == "recommendation":
+        fields.add("material")
+        if len(products) > 1:
+            lines.append("I'd recommend these pieces:")
     for position, product in enumerate(products, 1):
         prefix = f"{position}. " if len(products) > 1 else ""
+        if kind == "recommendation" and len(products) == 1:
+            prefix = "I'd recommend the "
         details = [prefix + product["name"]]
         if "price" in fields:
             price = product.get("price")

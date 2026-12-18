@@ -214,7 +214,7 @@
                         font-size="82"
                         fill="#222"
                     >
-                        B
+                        ${escapeHTML(document.title.charAt(0))}
                     </text>
                 </svg>
             `);
@@ -239,6 +239,19 @@
 
 
 
+        // Standalone demos have no storefront at /products/... .
+        // An embedded store can opt into relative links with storefrontOrigin.
+        function productLink(product) {
+            const config = window.BIDDIX_CONFIG;
+            if (config?.mode !== 'live' || !product.product_url) return null;
+            try {
+                const url = new URL(product.product_url, config.storefrontOrigin);
+                return ['http:', 'https:'].includes(url.protocol) ? url.href : null;
+            } catch {
+                return null;
+            }
+        }
+
         const ProductResult = product => `
             <article class="bx-result">
 
@@ -258,9 +271,9 @@
 
                     <p>
                         ${escapeHTML(product.weight)}
-                        ·
-                        ${escapeHTML(product.purity)}
-                        purity
+                        ${product.purity && product.purity !== 'N/A'
+                            ? '· ' + escapeHTML(product.purity) + ' purity'
+                            : ''}
                     </p>
 
                     <strong>
@@ -279,7 +292,7 @@
                         class="bx-text-link"
                         data-product="${escapeHTML(product.id)}"
                     >
-                        View piece ${arrow}
+                        ${productLink(product) ? 'View piece ' + arrow : 'View details'}
                     </button>
 
                 </div>
@@ -1452,7 +1465,7 @@
             >
 
                 <span class="bx-trigger-mark">
-                    B.
+                    ${escapeHTML(document.title.charAt(0))}.
                 </span>
 
                 <span>
@@ -2378,7 +2391,10 @@
                             id
                     )
                 ||
-                getProduct(id);
+                state.messages.slice().reverse()
+                    .find(message => message.products?.some(item => item.id === id))
+                    ?.products.find(item => item.id === id)
+                || getProduct(id);
 
 
 
@@ -2396,65 +2412,12 @@
 
 
 
-            /*
-             * Open backend supplied product URL
-             * when available.
-             */
-
-            if (
-                selectedProduct.product_url &&
-                window.BIDDIX_CONFIG?.mode ===
-                    'live'
-            ) {
-
-                try {
-
-                    const url =
-                        new URL(
-                            selectedProduct.product_url,
-                            location.origin
-                        );
-
-
-
-                    if (
-                        [
-                            'http:',
-                            'https:'
-                        ].includes(
-                            url.protocol
-                        )
-                    ) {
-
-                        window.open(
-                            url.href,
-                            '_blank',
-                            'noopener,noreferrer'
-                        );
-
-
-                        render();
-
-
-                        return;
-                    }
-
-                }
-
-                catch {
-
-                    /*
-                     * Invalid URL:
-                     * continue to specification request.
-                     */
-                }
-            }
-
-
-
+            const link = productLink(selectedProduct);
             render();
-
-
+            if (link) {
+                window.open(link, '_blank', 'noopener,noreferrer');
+                return;
+            }
 
             submit(
                 `Show me the specifications for ${selectedProduct.name}`

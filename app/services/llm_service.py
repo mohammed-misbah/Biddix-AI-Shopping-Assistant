@@ -233,9 +233,8 @@ Plan the final reply in this same call.
 - For knowledge, greetings or conversation without product facts, use
   knowledge intent and put the complete helpful plain-text reply in answer.
   Never claim store prices, availability or inventory in knowledge mode.
-- For shopping, use answer for short general buying advice or an introduction.
-  The store appends verified facts. Never put product names, prices,
-  numbers, stock or links in answer. Leave it empty for factual questions.
+- For shopping, leave answer empty. The store will render the reply
+  from the selected catalog records after retrieval.
 - fields lists requested facts from price, material, year, weight, purity,
   description, availability. Include description for explanations and details.
 - When the user wants to understand the appeal of a particular coin,
