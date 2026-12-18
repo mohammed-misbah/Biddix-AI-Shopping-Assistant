@@ -15,3 +15,4 @@ chroma_db/
 
 .DS_Store
 Thumbs.db
+tests/evaluation_reports/
