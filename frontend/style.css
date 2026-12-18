@@ -37,27 +37,47 @@
   display:block;
   color:var(--muted)}
 .bx-coin-photo {
-  overflow:hidden;
-  background:#eeece3;
-  aspect-ratio:1}
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  color:var(--gold);
+  background:radial-gradient(ellipse at 40% 28%,#f9f8f2,#e9e6da);
+  border:1px solid #dedacb;
+  border-radius:4px;
+  padding:8px 6px;
+  gap:7px}
 .bx-coin-photo img {
-  width:100%;
-  height:100%;
-  object-fit:cover;
-  transition:transform .6s}
-.bx-coin-photo.falcon img {
-  object-position:70% center;
-  transform:scale(1.35)}
-.bx-coin-photo.palm img {
-  object-position:20% center;
-  transform:scale(1.7);
-  filter:sepia(.24)}
-.bx-coin-photo.oryx img {
-  transform:scale(1.5);
-  filter:grayscale(.7)}
-.bx-coin-photo.jubilee img {
-  transform:scale(1.25);
-  filter:sepia(.22)}
+  display:block;
+  width:92%;
+  aspect-ratio:1;
+  object-fit:contain;
+  filter:drop-shadow(0 3px 3px #392d1826)}
+#biddix-app .bx-coin-photo a {
+  font-size:9px;
+  color:#5b604f;
+  line-height:1.3;
+  text-align:center}
+#biddix-app .bx-coin-photo a:hover {
+  text-decoration:underline}
+.bx-rosette {
+  width:40px;
+  max-width:100%;
+  display:block}
+.bx-arrow {
+  width:15px;
+  height:15px;
+  vertical-align:middle;
+  flex:none;
+  pointer-events:none}
+.bx-suggestions .bx-arrow {
+  margin-left:auto;
+  color:#907542}
+.bx-composer button .bx-arrow {
+  width:20px;
+  height:20px;
+  transform:rotate(-45deg)}
 .bx-trigger {
   position:fixed;
   right:28px;
@@ -202,17 +222,14 @@
   font-size:8px;
   color:#8b8c7c;
   width:30px}
-.bx-suggestions button>span:last-child {
-  margin-left:auto;
-  color:#a18c5d}
 .bx-service-note {
   display:flex;
   gap:13px;
   align-items:center;
   margin:26px 0 28px;
   color:#92927f}
-.bx-service-note>span {
-  font-size:25px}
+.bx-service-note .bx-rosette {
+  width:24px}
 .bx-service-note p {
   font-size:9px;
   line-height:1.8}
@@ -330,8 +347,16 @@
   padding-bottom:14px;
   border-bottom:1px solid var(--line)}
 .bx-context .bx-coin-photo {
-  width:44px;
-  height:44px}
+  width:58px;
+  padding:4px;
+  gap:2px;
+  flex:none}
+.bx-context .bx-coin-photo img {
+  width:34px}
+#biddix-app .bx-context .bx-coin-photo a {
+  font-size:8px}
+.bx-compare-images .bx-coin-photo img {
+  max-width:90px}
 .bx-context strong {
   display:block;
   font-size:11px;

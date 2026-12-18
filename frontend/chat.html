@@ -149,97 +149,72 @@
                 );
 
 
-        const arrow =
-            '<span aria-hidden="true">↗</span>';
+        const arrow = `
+            <svg class="bx-arrow" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.65" stroke-linecap="round"
+                 stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M5 19 19 5M6 5h13v13"/>
+            </svg>`;
 
+        // Eight interlocking petals recall the engraved edge of a coin.
+        const rosette = `
+            <svg class="bx-rosette" viewBox="0 0 48 48" fill="none"
+                 stroke="currentColor" stroke-width="1.55" aria-hidden="true">
+                ${Array.from({length: 8}, (_, i) => `
+                    <path transform="rotate(${i * 45} 24 24)"
+                          d="M24 3Q13 14 24 21Q35 14 24 3Z"/>
+                `).join('')}
+                <circle cx="24" cy="24" r="2.8" fill="currentColor"/>
+            </svg>`;
 
+        // The demo catalog has no SKU photos. These are explicitly labeled
+        // reference coins, never represented as photos of the listed pieces.
+        const examples = new Map([
+            ['silver', {
+                src: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/%241_Silver_Eagle_Type_2_Reverse.png/250px-%241_Silver_Eagle_Type_2_Reverse.png',
+                original: 'https://upload.wikimedia.org/wikipedia/commons/5/5e/%241_Silver_Eagle_Type_2_Reverse.png',
+                source: 'https://commons.wikimedia.org/wiki/File:$1_Silver_Eagle_Type_2_Reverse.png',
+                credit: 'American Silver Eagle, US Mint / Emily Damstra'
+            }],
+            ['gold', {
+                src: 'https://upload.wikimedia.org/wikipedia/commons/6/6c/Goldeagle_101.jpg',
+                source: 'https://commons.wikimedia.org/wiki/File:Goldeagle_101.jpg',
+                credit: 'American Gold Eagle, Mb1000'
+            }],
+            ['bronze', {
+                src: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/1909_Indian_Cent_NGC_MS65RD_Reverse.png/250px-1909_Indian_Cent_NGC_MS65RD_Reverse.png',
+                original: 'https://upload.wikimedia.org/wikipedia/commons/0/01/1909_Indian_Cent_NGC_MS65RD_Reverse.png',
+                source: 'https://commons.wikimedia.org/wiki/File:1909_Indian_Cent_NGC_MS65RD_Reverse.png',
+                credit: 'Indian Head cent, Brandon Grossardt, CC BY-SA 3.0'
+            }]
+        ]);
 
-        /* =====================================================
-           SMALL INLINE COIN IMAGE
+        function Coin(product) {
+            const example = examples.get(String(product.material).trim().toLowerCase());
+            if (!example) return `<div class="bx-coin-photo">${rosette}</div>`;
+            return `
+                <div class="bx-coin-photo">
+                    <img src="${example.src}" data-original="${example.original || ''}"
+                         decoding="async" referrerpolicy="no-referrer"
+                         alt="Illustrative coin, not the listed item. ${example.credit}">
+                    <a href="${example.source}" title="${example.credit}"
+                       target="_blank" rel="noopener noreferrer"
+                       aria-label="Example photo credits: ${example.credit}">Example photo</a>
+                </div>`;
+        }
 
-           Your original file had ~3.9MB Base64 image data here.
-           This lightweight SVG keeps chat.html manageable.
-        ====================================================== */
-
-        const coinImage =
-            'data:image/svg+xml;charset=UTF-8,' +
-            encodeURIComponent(`
-                <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 300 300"
-                >
-                    <defs>
-                        <radialGradient
-                            id="coin"
-                            cx="35%"
-                            cy="30%"
-                            r="75%"
-                        >
-                            <stop
-                                offset="0%"
-                                stop-color="#f5f5f2"
-                            />
-
-                            <stop
-                                offset="55%"
-                                stop-color="#c8c8c2"
-                            />
-
-                            <stop
-                                offset="100%"
-                                stop-color="#8f8f89"
-                            />
-                        </radialGradient>
-                    </defs>
-
-                    <circle
-                        cx="150"
-                        cy="150"
-                        r="135"
-                        fill="url(#coin)"
-                    />
-
-                    <circle
-                        cx="150"
-                        cy="150"
-                        r="116"
-                        fill="none"
-                        stroke="#666"
-                        stroke-width="3"
-                    />
-
-                    <text
-                        x="150"
-                        y="174"
-                        text-anchor="middle"
-                        font-family="Georgia, serif"
-                        font-size="82"
-                        fill="#222"
-                    >
-                        ${escapeHTML(document.title.charAt(0))}
-                    </text>
-                </svg>
-            `);
-
-
-
-        const Coin = (
-            product,
-            className = ''
-        ) => `
-            <div
-                class="bx-coin-photo
-                    ${escapeHTML(product.kind || 'falcon')}
-                    ${escapeHTML(className)}"
-            >
-                <img
-                    src="${coinImage}"
-                    alt="${escapeHTML(product.name || 'Biddix coin')}"
-                >
-            </div>
-        `;
-
-
+        document.addEventListener('error', event => {
+            const image = event.target;
+            if (image.matches?.('#biddix-app .bx-coin-photo img')) {
+                if (image.dataset.original) {
+                    const original = image.dataset.original;
+                    delete image.dataset.original;
+                    image.src = original;
+                } else {
+                    image.parentElement.innerHTML = rosette;
+                }
+            }
+        }, true);
 
         // Standalone demos have no storefront at /products/... .
         // An embedded store can opt into relative links with storefrontOrigin.
@@ -466,9 +441,7 @@
 
                                     ${escapeHTML(query)}
 
-                                    <span aria-hidden="true">
-                                        ↗
-                                    </span>
+                                    ${arrow}
                                 </button>
                             `
                         ).join('')
@@ -525,7 +498,7 @@
                     class="bx-welcome-mark"
                     aria-hidden="true"
                 >
-                    ✳
+                    ${rosette}
                 </div>
 
                 <span class="bx-eyebrow">
@@ -563,7 +536,7 @@
                 <div class="bx-service-note">
 
                     <span aria-hidden="true">
-                        ◇
+                        ${rosette}
                     </span>
 
                     <p>
@@ -658,7 +631,7 @@
                                         class="bx-text-link"
                                         data-query="Explore UAE coins"
                                     >
-                                        Explore the collection ↗
+                                        Explore the collection ${arrow}
                                     </button>
 
                                 </div>
@@ -711,7 +684,7 @@
                     class="bx-text-link"
                     data-action="retry"
                 >
-                    Try again ↗
+                    Try again ${arrow}
                 </button>
 
             </div>
@@ -1587,7 +1560,7 @@
                         data-action="reset"
                         hidden
                     >
-                        Start a new enquiry ↗
+                        Start a new enquiry ${arrow}
                     </button>
 
 
@@ -1615,7 +1588,7 @@
                             type="submit"
                             aria-label="Send message"
                         >
-                            ↑
+                            ${arrow}
                         </button>
 
                     </form>
@@ -1636,7 +1609,7 @@
                             data-action="demo"
                             aria-label="Open prototype state controls"
                         >
-                            Demo ↗
+                            Demo ${arrow}
                         </button>
 
                     </div>
