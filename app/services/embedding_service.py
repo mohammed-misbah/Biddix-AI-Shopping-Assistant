@@ -1,3 +1,7 @@
+from collections import OrderedDict
+from hashlib import sha256
+from threading import Lock
+
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
@@ -11,16 +15,26 @@ class EmbeddingService:
             settings.MODEL_NAME
         )
 
-    def embed_text(self, text: str) -> np.ndarray:
-        vector = self.model.encode(
-            text,
-            normalize_embeddings=True,
-        )
+        self._vectors: OrderedDict[bytes, np.ndarray] = OrderedDict()
+        self._encode_lock = Lock()
 
-        return np.asarray(
-            vector,
-            dtype="float32",
-        )
+    def embed_text(self, text: str) -> np.ndarray:
+        # Cache vectors only. Always apply this turn's filters and look up
+        # products again. Avoid retaining raw customer text as a cache key.
+        key = sha256(text.encode("utf-8")).digest()
+        with self._encode_lock:
+            vector = self._vectors.get(key)
+            if vector is None:
+                vector = np.asarray(
+                    self.model.encode(text, normalize_embeddings=True),
+                    dtype="float32",
+                )
+                self._vectors[key] = vector
+                if len(self._vectors) > 256:
+                    self._vectors.popitem(last=False)
+            else:
+                self._vectors.move_to_end(key)
+            return vector.copy()
 
     def embed_texts(
         self,

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import time
 
 from collections.abc import (
     Awaitable,
@@ -13,6 +14,9 @@ from typing import (
 )
 
 from redis.asyncio import Redis
+
+from redis.backoff import NoBackoff
+from redis.asyncio.retry import Retry
 
 from redis.exceptions import (
     ConnectionError as RedisConnectionError,
@@ -50,7 +54,6 @@ class RedisService:
         # socket_timeout:
         # How long we wait for Redis to ANSWER.
         #
-        # retry_on_timeout=False:
         # Redis library itself must NOT secretly retry.
         #
         # We control retries ourselves below.
@@ -61,6 +64,7 @@ class RedisService:
             port=settings.REDIS_PORT,
             db=settings.REDIS_DB,
             decode_responses=True,
+            protocol=2,
 
             socket_connect_timeout=(
                 settings
@@ -72,7 +76,7 @@ class RedisService:
                 .REDIS_SOCKET_TIMEOUT_SECONDS
             ),
 
-            retry_on_timeout=False,
+            retry=Retry(NoBackoff(), 0),
         )
 
     # SAFE RETRY HELPER
@@ -243,6 +247,42 @@ class RedisService:
         except RedisServiceError:
 
             return False
+
+    async def record_feedback(
+        self, session_key: str, message_id: str, helpful: bool
+    ) -> int:
+        # Verify membership and record the first vote atomically. Replaying
+        # an identical vote is safe after a lost HTTP acknowledgement.
+        script = """
+        local raw = redis.call('GET', KEYS[1])
+        if not raw then return 0 end
+        for _, turn in ipairs(cjson.decode(raw).turns or {}) do
+            if turn.role == 'assistant' and turn.message_id == ARGV[1] then
+                local prior = redis.call('GET', KEYS[2])
+                if prior then
+                    if cjson.decode(prior).helpful == (ARGV[2] == '1') then
+                        return 1
+                    end
+                    return -1
+                end
+                local vote = cjson.encode({
+                    message_id = ARGV[1],
+                    helpful = ARGV[2] == '1',
+                    created_at = tonumber(ARGV[4])
+                })
+                redis.call('SET', KEYS[2], vote, 'EX', ARGV[3])
+                return 1
+            end
+        end
+        return 0
+        """
+        return await self._execute_with_retry(
+            operation_name="FEEDBACK",
+            operation=lambda: self.client.eval(
+                script, 2, session_key, "biddix:feedback:" + message_id,
+                message_id, int(helpful), 30 * 86400, int(time.time()),
+            ),
+        )
 
     # GET JSON
 

@@ -7,6 +7,9 @@ from typing import Callable, Literal, TypeVar
 
 import redis
 
+from redis.backoff import NoBackoff
+from redis.retry import Retry
+
 from redis.exceptions import (
     ConnectionError as RedisConnectionError,
     RedisError,
@@ -83,6 +86,7 @@ class ConversationTurn:
     ]
 
     content: str
+    message_id: str | None = None
 
 
 @dataclass
@@ -164,7 +168,7 @@ class ConversationService:
             port=settings.REDIS_PORT,
             db=settings.REDIS_DB,
             decode_responses=True,
-
+            protocol=2,
             socket_connect_timeout=(
                 settings
                 .REDIS_CONNECT_TIMEOUT_SECONDS
@@ -176,7 +180,7 @@ class ConversationService:
             ),
 
             # We control retries ourselves.
-            retry_on_timeout=False,
+            retry=Retry(NoBackoff(), 0),
         )
 
         self.session_ttl_seconds = (
@@ -781,6 +785,7 @@ class ConversationService:
         self,
         session_id: str,
         message: str,
+        message_id: str | None = None,
     ) -> None:
 
         session = self.get_session(
@@ -791,6 +796,7 @@ class ConversationService:
             ConversationTurn(
                 role="assistant",
                 content=message,
+                message_id=message_id,
             )
         )
 
@@ -824,6 +830,7 @@ class ConversationService:
 
                     "content":
                         turn.content,
+                    "message_id": turn.message_id,
                 }
                 for turn
                 in session.turns
@@ -967,6 +974,7 @@ class ConversationService:
             ConversationTurn(
                 role=turn["role"],
                 content=turn["content"],
+                message_id=turn.get("message_id"),
             )
 
             for turn

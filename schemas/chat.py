@@ -1,4 +1,7 @@
+from uuid import UUID
+
 from pydantic import (
+    StrictBool,
     BaseModel,
     ConfigDict,
     Field,
@@ -57,7 +60,15 @@ class ProductReference(BaseModel):
     product_url: str | None = None
 
 
+class FeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(min_length=1, max_length=100)
+    message_id: UUID
+    helpful: StrictBool
+
+
 class ChatResponse(BaseModel):
+    message_id: str
 
     answer: str
     session_id: str

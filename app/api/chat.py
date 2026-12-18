@@ -9,6 +9,7 @@ from fastapi import (
 
 from schemas.chat import (
     ChatRequest,
+    FeedbackRequest,
     ChatResponse,
 )
 
@@ -21,6 +22,7 @@ from app.core.exceptions import (
     RetrievalServiceError,
 )
 
+from app.services.conversation_service import conversation_service
 from app.services.chat_service import (
     chat_service,
 )
@@ -141,9 +143,13 @@ async def chat(
         result = await chat_service.chat(
             message=payload.message,
             session_id=payload.session_id,
+            current_product_id=payload.current_product_id,
             request_id=request_id,
         )
 
+        duration = result.pop("_gemini_ms", None)
+        if duration is not None:
+            response.headers["Server-Timing"] = f"gemini;dur={duration:.2f}"
         return ChatResponse(
             **result
         )
@@ -244,3 +250,30 @@ async def chat(
                 "Unable to process chat request."
             ),
         ) from exc
+
+
+@router.post("/feedback")
+async def feedback(request: Request, payload: FeedbackRequest):
+    ip = request.client.host if request.client else "unknown"
+    try:
+        allowed, _, retry = await redis_service.check_rate_limit(
+            identifier=f"feedback:{ip}",
+            max_requests=settings.RATE_LIMIT_REQUESTS,
+            window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+        )
+        if not allowed:
+            raise HTTPException(
+                429, "Too many votes.", headers={"Retry-After": str(retry)}
+            )
+        status = await redis_service.record_feedback(
+            conversation_service._session_key(payload.session_id),
+            str(payload.message_id),
+            payload.helpful,
+        )
+    except RedisServiceError as exc:
+        raise HTTPException(503, "Could not save feedback. Please try again.") from exc
+    if status == 0:
+        raise HTTPException(404, "This response has expired or is unknown.")
+    if status == -1:
+        raise HTTPException(409, "This response already has a vote.")
+    return {"saved": True}

@@ -14,6 +14,7 @@ Inspect the detailed JSON report.
 import argparse
 import csv
 import json
+import math
 import re
 import time
 from datetime import datetime, timezone
@@ -206,6 +207,15 @@ def grade(case, answer, products, previous):
                 "claim; inspect manually"
             )
 
+    if expected.get("availability_unconfirmed") and not re.search(
+        r"unconfirmed|cannot confirm|can.t confirm|not confirmed|unknown", answer, re.I
+    ):
+        problems.append("Missing unconfirmed availability disclosure")
+    if expected.get("knowledge") and products:
+        problems.append("Unrequested product cards in educational answer")
+    if case["category"] == "quality" and not expected.get("knowledge") and not products:
+        problems.append("Recommendation has no product card")
+
     # Check 9: Price grounding heuristic
     #
     # Every explicitly stated AED amount should
@@ -237,6 +247,17 @@ def grade(case, answer, products, previous):
         )
 
     return problems
+
+
+def latency_summary(samples):
+    samples = sorted(samples)
+    if not samples:
+        return {"samples": 0}
+    return {
+        "samples": len(samples),
+        "p50_ms": samples[math.ceil(len(samples) * 0.50) - 1],
+        "p95_ms": samples[math.ceil(len(samples) * 0.95) - 1],
+    }
 
 
 def run(args):
@@ -283,6 +304,7 @@ def run(args):
             problems = []
             response = {}
             status = None
+            gemini_ms = None
 
             request_started = time.monotonic()
 
@@ -301,6 +323,10 @@ def run(args):
                     )
 
                 else:
+                    timing = result.headers.get("Server-Timing", "")
+                    match = re.search(r"gemini;dur=([0-9]+(?:\.[0-9]+)?)", timing)
+                    if match:
+                        gemini_ms = float(match.group(1))
                     response = result.json()
 
                     answer = str(
@@ -365,7 +391,7 @@ def run(args):
 
             duration = round(
                 time.monotonic() - request_started,
-                2,
+                5,
             )
 
             row = {
@@ -377,6 +403,7 @@ def run(args):
                 "passed": not problems,
                 "issues": problems,
                 "seconds": duration,
+                "gemini_ms": gemini_ms,
                 "answer": response.get("answer", ""),
                 "products": response.get("products", []),
             }
@@ -468,6 +495,12 @@ def run(args):
             2,
         ),
         "by_category": score_by_category,
+        "http_success_latency": latency_summary([
+            round(row["seconds"] * 1000, 2) for row in rows if row["http_status"] == 200
+        ]),
+        "gemini_latency": latency_summary([
+            row["gemini_ms"] for row in rows if row["gemini_ms"] is not None
+        ]),
         "limitations": [
             (
                 "Response quality is assessed with "
@@ -537,6 +570,7 @@ def run(args):
             "http_status",
             "passed",
             "seconds",
+            "gemini_ms",
             "issues",
         ]
 
@@ -578,6 +612,8 @@ def run(args):
         f"{summary['automated_pass_rate_percent']}%"
     )
 
+    for key in ("http_success_latency", "gemini_latency"):
+        print(key, summary[key])
     for name, score in score_by_category.items():
         print(
             f"{name:14} "

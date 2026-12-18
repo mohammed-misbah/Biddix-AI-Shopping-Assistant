@@ -289,8 +289,9 @@
 
 
 
-        const FeedbackControl = () => `
-            <div class="bx-feedback">
+        const FeedbackControl = message => !message.message_id ? '' : `
+            <div class="bx-feedback" data-message-id="${escapeHTML(message.message_id)}">
+                <span role="status"></span>
 
                 Helpful?
 
@@ -644,7 +645,7 @@
                             : ''
                     }
 
-                    ${FeedbackControl()}
+                    ${FeedbackControl(message)}
 
                 </section>
             `;
@@ -700,6 +701,46 @@
         /* =====================================================
            API
         ====================================================== */
+
+        async function saveFeedback(control, helpful) {
+            if (control.dataset.pending) return;
+            control.dataset.pending = '1';
+            const buttons = control.querySelectorAll('button');
+            const status = control.querySelector('[role=status]');
+            buttons.forEach(b => b.disabled = true);
+            status.textContent = 'Saving… ';
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 10000);
+            try {
+                const endpoint = window.BIDDIX_CONFIG.endpoint.replace(/\/$/, '');
+                const response = await fetch(endpoint + '/feedback', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                        session_id: state.sessionId,
+                        message_id: control.dataset.messageId,
+                        helpful
+                    })
+                });
+                if (response.status === 404 || response.status === 409) {
+                    control.textContent = response.status === 404
+                        ? 'This feedback window has expired.'
+                        : 'Feedback has already been recorded.';
+                    return;
+                }
+                if (!response.ok || (await response.json()).saved !== true) {
+                    throw new Error('Feedback failed');
+                }
+                control.textContent = 'Thank you. Your feedback was saved.';
+            } catch {
+                status.textContent = 'Could not save. Please try again. ';
+                buttons.forEach(b => b.disabled = false);
+                delete control.dataset.pending;
+            } finally {
+                clearTimeout(timeout);
+            }
+        }
 
         async function sendMessage({
             message,
@@ -1668,6 +1709,37 @@
            RENDER
         ====================================================== */
 
+        // Messages are append-only until an enquiry is reset. Preserve
+        // existing cards, loaded images and feedback across renders.
+        let renderedCount = 0;
+        let transient = null;
+
+        function renderFeed() {
+            transient?.remove();
+            transient = null;
+            if (!state.messages.length) {
+                renderedCount = 0;
+                feed.innerHTML = Welcome(!!state.currentProduct);
+            } else {
+                if (!renderedCount) feed.replaceChildren();
+                while (renderedCount < state.messages.length) {
+                    const message = state.messages[renderedCount];
+                    const html = message.role === 'user'
+                        ? CustomerMessage(message.text)
+                        : ConciergeResponse(message);
+                    feed.insertAdjacentHTML('beforeend', html.trim());
+                    renderedCount++;
+                }
+            }
+
+            const busy = ['sending', 'streaming'].includes(state.status);
+            if (busy || state.status === 'error') {
+                const html = busy ? LoadingState() : ErrorState();
+                feed.insertAdjacentHTML('beforeend', html.trim());
+                transient = feed.lastElementChild;
+            }
+        }
+
         function render() {
 
             panel.dataset.state =
@@ -1688,54 +1760,7 @@
 
 
 
-            feed.innerHTML =
-                state.messages.length
-                    ? state.messages
-                        .map(
-                            message =>
-                                message.role ===
-                                    'user'
-                                    ? CustomerMessage(
-                                        message.text
-                                    )
-                                    : ConciergeResponse(
-                                        message
-                                    )
-                        )
-                        .join('')
-                    : Welcome(
-                        !!state.currentProduct
-                    );
-
-
-
-            if (
-                state.status ===
-                    'sending' ||
-                state.status ===
-                    'streaming'
-            ) {
-
-                feed.insertAdjacentHTML(
-                    'beforeend',
-                    LoadingState()
-                );
-            }
-
-
-
-            if (
-                state.status ===
-                'error'
-            ) {
-
-                feed.insertAdjacentHTML(
-                    'beforeend',
-                    ErrorState()
-                );
-            }
-
-
+            renderFeed();
 
             const busy =
                 [
@@ -2588,15 +2613,7 @@
                         );
 
 
-                    if (feedback) {
-
-                        feedback.textContent =
-                            button.dataset.feedback ===
-                                'Yes'
-                                ? 'Thank you. Your feedback is noted.'
-                                : 'Thank you. Try adding a little more detail to your enquiry.';
-                    }
-
+                    if (feedback) saveFeedback(feedback, button.dataset.feedback === 'Yes');
 
                     return;
                 }
