@@ -73,16 +73,17 @@
   transition:transform .25s}
 .bx-trigger:hover {
   transform:translateY(-3px)}
-.bx-trigger-mark {
-  font:34px 'Libre Caslon Display',Georgia,serif;
-  border-right:1px solid #ffffff30;
-  padding-right:17px}
-.bx-trigger strong {
+.bx-wordmark {
   display:block;
-  font-size:12px;
-  font-weight:500;
-  text-align:left;
-  letter-spacing:.7px}
+  width:182px;
+  height:auto;
+  margin:-11px -30px -8px -17px;
+  mix-blend-mode:multiply}
+.bx-trigger .bx-wordmark {
+  width:130px;
+  margin:-8px -23px -6px -12px;
+  filter:invert(1);
+  mix-blend-mode:screen}
 .bx-trigger small {
   display:block;
   font-size:9px;
@@ -127,11 +128,6 @@
   justify-content:space-between;
   align-items:center;
   padding:27px 30px 21px}
-.bx-panel-header strong {
-  font:37px 'Libre Caslon Display',Georgia,serif;
-  letter-spacing:-1px;
-  display:block;
-  line-height:1}
 .bx-panel-header>div>span {
   font-size:9px;
   letter-spacing:.6px;

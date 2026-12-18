@@ -34,8 +34,10 @@
 
             openOnLoad: true,
 
-            endpoint:
-                'http://127.0.0.1:8000/api/v1/chat',
+            // The HTTPS demo serves the API through the same Nginx host.
+            endpoint: location.protocol === 'https:'
+                ? '/api/v1/chat'
+                : 'http://127.0.0.1:8000/api/v1/chat',
 
             currentProduct: null
         };
@@ -478,6 +480,13 @@
 
 
 
+        function contextTitle(product) {
+            const name = String(product.name ?? '').trim();
+            const year = String(product.year ?? '').trim();
+            if (!year || name.split(/\b/).includes(year)) return name;
+            return (year + ' ' + name).trim();
+        }
+
         const CurrentProductContext =
             product => `
                 <div class="bx-context">
@@ -491,8 +500,7 @@
                         </span>
 
                         <strong>
-                            ${escapeHTML(product.year)}
-                            ${escapeHTML(product.name)}
+                            ${escapeHTML(contextTitle(product))}
                         </strong>
 
                     </div>
@@ -1464,14 +1472,8 @@
                 aria-expanded="false"
             >
 
-                <span class="bx-trigger-mark">
-                    ${escapeHTML(document.title.charAt(0))}.
-                </span>
-
                 <span>
-                    <strong>
-                        Biddix
-                    </strong>
+                    <img class="bx-wordmark" src="biddix-logo.webp" alt="BIDDIX">
 
                     <small>
                         Product Concierge
@@ -1509,11 +1511,8 @@
 
                     <div>
 
-                        <strong
-                            id="concierge-title"
-                        >
-                            Biddix
-                        </strong>
+                        <img id="concierge-title" class="bx-wordmark"
+                             src="biddix-logo.webp" alt="BIDDIX">
 
                         <span>
                             Product Concierge
