@@ -194,12 +194,12 @@
             if (!example) return `<div class="bx-coin-photo">${rosette}</div>`;
             return `
                 <div class="bx-coin-photo">
-                    <img src="${example.src}" data-original="${example.original || ''}"
-                         decoding="async" referrerpolicy="no-referrer"
-                         alt="Illustrative coin, not the listed item. ${example.credit}">
-                    <a href="${example.source}" title="${example.credit}"
-                       target="_blank" rel="noopener noreferrer"
-                       aria-label="Example photo credits: ${example.credit}">Example photo</a>
+                    <a href="${example.source}" target="_blank" rel="noopener noreferrer"
+                       title="Illustrative coin · ${example.credit}">
+                        <img src="${example.src}" data-original="${example.original || ''}"
+                             decoding="async" referrerpolicy="no-referrer"
+                             alt="Illustrative coin, not the listed item. Photo credits: ${example.credit}">
+                    </a>
                 </div>`;
         }
 
@@ -211,7 +211,7 @@
                     delete image.dataset.original;
                     image.src = original;
                 } else {
-                    image.parentElement.innerHTML = rosette;
+                    image.closest('.bx-coin-photo').innerHTML = rosette;
                 }
             }
         }, true);
