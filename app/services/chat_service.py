@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.exceptions import RetrievalServiceError
+from app.services.shopping_guidance import prepare_goal, alternatives
 from app.services.catalog_reply import availability, render_reply
 from app.services.verified_answers import (
     country_values, origin_filter, current_question, design_terms, public_update,
@@ -117,6 +118,22 @@ class ChatService:
                 focused_product=focused_product,
             )
 
+            prepare_goal(intent, message, session.turns[-settings.MAX_TURNS:])
+            if intent.get("goal") == "alternative":
+                # A relative price ceiling from the last turn is not a new budget.
+                raw = intent.setdefault("filters", {})
+                if raw.get("max_price") is None and not re.search(r"\d|no (?:limit|budget)|any price", message, re.I):
+                    # Only look back through the current selection, never an unrelated older search.
+                    for turn in reversed(session.turns[-settings.MAX_TURNS:]):
+                        if turn.role != "user":
+                            continue
+                        ceiling = self._explicit_max_price(turn.content)
+                        if ceiling is not None:
+                            raw["max_price"] = ceiling
+                            intent["strict_ceiling"] = ceiling
+                            break
+                        if re.search(r"\b(?:show|recommend|find|suggest|list|budget|price)\b", turn.content, re.I):
+                            break
             intent_ms = (
                 time.perf_counter() - intent_started
             ) * 1000
@@ -401,6 +418,12 @@ class ChatService:
         if mode == "knowledge":
             return [], mode, "none", None
 
+        if intent.get("goal") == "recap":
+            recent = selected_products if scope == "selected_products" else previous_products
+            if not recent and scope != "selected_products":
+                recent = selected_products or ([focused_product] if focused_product else [])
+            return list(recent), mode, "none", None
+
         products: list[dict[str, Any]] = []
         used_previous = False
 
@@ -482,6 +505,8 @@ class ChatService:
         # Enforce an explicit upper-price limit
         # even if Gemini forgets to extract it.
         explicit_max = self._explicit_max_price(message)
+        if explicit_max is None:
+            explicit_max = intent.get("strict_ceiling")
 
         # A relative request imposes a second strict ceiling. Use the
         # verified reference price even when the stated budget is higher.
@@ -528,6 +553,18 @@ class ChatService:
                         products = [focused_product]
                     else:
                         return [], mode, "clarify_stock", None
+
+        if (intent.get("goal") == "alternative" and scope != "named_products"
+                and not intent.get("previous_only")):
+            anchor = focused_product or (products[0] if len(products) == 1 else None)
+            if anchor:
+                choices = alternatives(intent, anchor, filters, product_service.products)
+                products = choices[:count or 1]
+                conversation_service.set_search_state(
+                    session_id=session_id, products=products, filters=filters,
+                    semantic_query=search_query or message,
+                )
+                return products, mode, "choose", count or 1
 
         # New budget suggestions may need a wider search. Never substitute
         # products for a named item or a question limited to earlier cards.
@@ -602,10 +639,11 @@ class ChatService:
             products = verified_products
 
         if kind == "recommendation":
+            intent["intent"] = kind
             products = products[:count or 1]
 
         # New searches clear old selections. Save them before setting focus.
-        if not used_previous and (products or filters.facets):
+        if not used_previous and (products or filters.facets or filters.material):
             conversation_service.set_search_state(
                 session_id=session_id,
                 products=products,
@@ -677,6 +715,7 @@ class ChatService:
     @staticmethod
     def _apply_constraints(message, intent, filters):
         raw = intent.setdefault("filters", {})
+        intent["catalog_materials"] = sorted(retrieval_service.material_values)
         country = origin_filter(raw, message)
         if country:
             intent["requested_country"] = country

@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from app.services.product_service import product_service
+from app.services.shopping_guidance import price_gap
 
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,11 @@ class GroundingService:
             except (KeyError, TypeError, ValueError):
                 continue
 
-        stated_prices = self._money_values(answer)
+        # Exempt only the complete independently recomputed comparison sentence.
+        # The same amount anywhere else still has to be a real listed price.
+        gap = price_gap(products)
+        checked = "\n".join(line for line in answer.splitlines() if line != gap)
+        stated_prices = self._money_values(checked)
 
         for amount in stated_prices:
             if round(amount, 2) not in real_prices:

@@ -2,6 +2,8 @@
 
 import re
 
+from app.services.shopping_guidance import gift, no_match, overview
+
 
 def availability(product):
     if product.get("availability_confirmed") is True:
@@ -60,6 +62,8 @@ def render_reply(intent, products):
     kind = intent["intent"]
     if kind == "knowledge":
         return intent.get("answer", "").strip()
+    if intent.get("goal") == "recap":
+        return overview(products, recap=True)
     if not products:
         country = intent.get("requested_country")
         if country:
@@ -73,11 +77,13 @@ def render_reply(intent, products):
                         "If you know the denomination in yen or the coin’s name, I can check that too.")
             return (f"I couldn't verify a matching coin issued by {article}{country}. "
                     "Do you know the coin’s name or denomination?")
-        terms = (intent.get("filters") or {}).get("required_terms")
-        if terms:
-            return ("I couldn't find a match for “" + " and ".join(terms)
-                    + "” in our catalog. Would you like to explore other designs?")
-        return "I couldn't confirm a match. Could you share the name or adjust the filters?"
+        return no_match(intent)
+
+    if kind == "comparison":
+        return overview(products)
+    if intent.get("goal") == "gift" and len(products) == 1 and kind in {
+            "recommendation", "product_detail", "follow_up", "product_search"}:
+        return gift(intent, products[0])
 
     fields = set(intent.get("fields", []))
     if (len(products) == 1 and "collector_appeal" in fields
@@ -105,6 +111,9 @@ def render_reply(intent, products):
     # The plan precedes retrieval. Its prose may describe a different coin.
     # Render every catalog claim from the final selection, including the lead.
     lines = []
+    if intent.get("alternative_note"):
+        lines.append(intent["alternative_note"])
+        fields.update(["price", "material", "description"])
     if kind == "recommendation":
         fields.add("material")
         if len(products) > 1:
