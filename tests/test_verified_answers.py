@@ -153,3 +153,29 @@ def test_existing_design_not_suppressed(monkeypatch, flag):
     monkeypatch.setenv("BIDDIX_GEMINI_FIRST", flag)
     result = ask("Show me coins featuring falcons.")
     assert result.products and all("falcon" in p.name.lower() for p in result.products)
+
+
+@pytest.mark.parametrize("confirmed,count,status", [
+    (False, 12, "Availability unconfirmed"),
+    (True, 0, "Out of stock"),
+    (True, 3, "In stock"),
+    (True, None, "Availability unconfirmed"),
+    (True, -1, "Availability unconfirmed"),
+])
+def test_stock_matches_card_without_exposing_counts(confirmed, count, status):
+    from app.services.catalog_reply import render_reply
+    from schemas.chat import ProductReference
+    item = {"name": "Test Coin", "product_id": "test", "stock": count,
+            "availability_confirmed": confirmed}
+    data = chat_service._serialize_product(item)
+    assert "stock" not in data
+    assert ProductReference(**data).availability_status == status
+    answer = render_reply({"intent": "availability"}, [item]).lower()
+    assert ("unconfirmed" if "unconfirmed" in status else status.lower()) in answer
+
+
+def test_country_guidance_is_specific_and_never_assumes_stock():
+    from app.services.catalog_reply import render_reply
+    for country, hint in [("Japan", "yen"), ("United States", "series"), ("Canada", "denomination")]:
+        reply = render_reply({"intent": "product_search", "requested_country": country}, [])
+        assert country in reply and hint in reply and "stock" not in reply

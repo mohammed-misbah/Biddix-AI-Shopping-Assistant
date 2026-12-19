@@ -64,13 +64,19 @@ def render_reply(intent, products):
         country = intent.get("requested_country")
         if country:
             article = "the " if country in {"United States", "United Kingdom", "United Arab Emirates"} else ""
-            return (f"I couldn't verify a matching coin from {article}{country} in our catalog. "
-                    "A coin’s design alone doesn’t tell us where it was issued. "
-                    "Do you have a denomination or year in mind?")
+            if country == "United States":
+                return ("I couldn't confirm a coin issued by the United States in our catalog. "
+                        "An eagle design alone doesn't establish its origin. "
+                        "Do you have a specific series or year in mind?")
+            if country == "Japan":
+                return ("I couldn't find a listing that confirms Japan as the issuing country. "
+                        "If you know the denomination in yen or the coin’s name, I can check that too.")
+            return (f"I couldn't verify a matching coin issued by {article}{country}. "
+                    "Do you know the coin’s name or denomination?")
         terms = (intent.get("filters") or {}).get("required_terms")
         if terms:
-            return ("I couldn't find a verified match for “" + " ".join(terms)
-                    + "” in our catalog. Would you like to try a different design?")
+            return ("I couldn't find a match for “" + " and ".join(terms)
+                    + "” in our catalog. Would you like to explore other designs?")
         return "I couldn't confirm a match. Could you share the name or adjust the filters?"
 
     fields = set(intent.get("fields", []))
@@ -78,6 +84,13 @@ def render_reply(intent, products):
             and kind in {"product_detail", "follow_up", "product_search"}):
         return collector_reply(intent, products[0])
     if kind == "availability":
+        if len(products) == 1:
+            product = products[0]
+            status = availability(product)
+            if status == "Availability unconfirmed":
+                return (f"Availability is unconfirmed for the {product['name']}. "
+                        "Please check with the seller before ordering.")
+            return f"The {product['name']} is {status.lower()}."
         fields = {"availability"}
     elif kind == "cheapest":
         fields.add("price")
@@ -107,6 +120,8 @@ def render_reply(intent, products):
             details.append(f"{currency} {price}" if price is not None and currency
                            else "Price unconfirmed")
         for key in ("year", "material", "weight", "purity", "description"):
+            if key == "year" and str(product.get(key)) in product["name"].split():
+                continue
             if key in fields and product.get(key) not in (None, "", "N/A"):
                 details.append(str(product[key]) + (" purity" if key == "purity" else ""))
         if "availability" in fields:

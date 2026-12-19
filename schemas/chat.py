@@ -58,6 +58,7 @@ class ProductReference(BaseModel):
 
     description: str | None = None
     product_url: str | None = None
+    availability_status: str = "Availability unconfirmed"
 
 
 class FeedbackRequest(BaseModel):

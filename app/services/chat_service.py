@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.exceptions import RetrievalServiceError
-from app.services.catalog_reply import render_reply
+from app.services.catalog_reply import availability, render_reply
 from app.services.verified_answers import (
     country_values, origin_filter, current_question, design_terms, public_update,
 )
@@ -1175,10 +1175,9 @@ class ChatService:
             "product_url",
         )
 
-        return {
-            field: product.get(field)
-            for field in fields
-        }
+        result = {field: product.get(field) for field in fields}
+        result["availability_status"] = availability(product)
+        return result
 
 
 chat_service = ChatService()

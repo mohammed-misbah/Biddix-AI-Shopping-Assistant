@@ -167,54 +167,44 @@
                 <circle cx="24" cy="24" r="2.8" fill="currentColor"/>
             </svg>`;
 
-        // The demo catalog has no SKU photos. These are explicitly labeled
-        // reference coins, never represented as photos of the listed pieces.
-        const examples = new Map([
-            ['silver', {
-                src: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5e/%241_Silver_Eagle_Type_2_Reverse.png/250px-%241_Silver_Eagle_Type_2_Reverse.png',
-                original: 'https://upload.wikimedia.org/wikipedia/commons/5/5e/%241_Silver_Eagle_Type_2_Reverse.png',
-                source: 'https://commons.wikimedia.org/wiki/File:$1_Silver_Eagle_Type_2_Reverse.png',
-                credit: 'American Silver Eagle, US Mint / Emily Damstra'
-            }],
-            ['gold', {
-                src: 'https://upload.wikimedia.org/wikipedia/commons/6/6c/Goldeagle_101.jpg',
-                source: 'https://commons.wikimedia.org/wiki/File:Goldeagle_101.jpg',
-                credit: 'American Gold Eagle, Mb1000'
-            }],
-            ['bronze', {
-                src: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/01/1909_Indian_Cent_NGC_MS65RD_Reverse.png/250px-1909_Indian_Cent_NGC_MS65RD_Reverse.png',
-                original: 'https://upload.wikimedia.org/wikipedia/commons/0/01/1909_Indian_Cent_NGC_MS65RD_Reverse.png',
-                source: 'https://commons.wikimedia.org/wiki/File:1909_Indian_Cent_NGC_MS65RD_Reverse.png',
-                credit: 'Indian Head cent, Brandon Grossardt, CC BY-SA 3.0'
-            }]
-        ]);
+        // Catalog artwork, drawn from the item title. Never infer origin from an image.
+        const motifs = [
+            [/moon|crescent/i, 'M59 23A22 22 0 1 0 72 54A24 24 0 0 1 59 23Z M23 65Q36 56 52 65T77 64 M35 71Q48 65 62 72 M67 31V41M62 36H72'],
+            [/sand|mountains/i, 'M17 56L41 35L53 46L62 39L82 56 M18 61Q41 48 58 59T82 60 M26 69Q37 58 65 70 M56 30a6 6 0 1 0 12 0a6 6 0 1 0-12 0'],
+            [/dhow|creek/i, 'M22 57L76 57L65 67H33Z M48 56V22L27 51H48 M54 31L71 51H54Z M29 72Q40 69 50 72T71 71'],
+            [/falcon|eagle/i, 'M50 37L19 26Q22 37 37 43L23 40Q30 51 42 52L34 61L46 57L41 72L50 66L59 72L54 57L66 61L58 52Q70 51 77 40L63 43Q78 37 81 26L57 35Q55 27 50 37Z M50 42V60 M35 36L44 42M65 36L56 42'],
+            [/dragon/i, 'M37 25L52 32L66 23L63 36L76 47L62 50L55 45Q33 44 41 55Q45 59 64 56Q76 58 69 69Q57 79 32 68Q57 71 59 64Q23 70 25 48Q26 38 43 35Z M57 38L61 40M31 41L23 35M33 57L21 58'],
+            [/palm/i, 'M44 73Q54 52 49 38Q31 38 27 53Q25 35 42 33Q28 30 21 37Q29 22 47 30Q50 19 63 19L55 31Q74 25 79 39Q65 32 56 36Q73 41 67 56Q63 42 54 40L52 72 M29 74Q50 69 71 74'],
+            [/pearl/i, 'M25 43Q50 14 75 43L66 64L50 73L34 64Z M26 46L50 70L74 46M35 36L40 44M65 36L60 44M40 51a10 10 0 1 0 20 0a10 10 0 1 0-20 0'],
+            [/fort|heritage|landmark/i, 'M22 69V35H28V41H35V35H41V69M59 69V35H65V41H72V35H78V69Z M41 46H59M45 69V58Q50 48 55 58V69M31 50V56M69 50V56'],
+            [/khalifa|skyline|expo/i, 'M18 69H82M22 69V47H32V69M38 69V39H44V30H49V17M51 24V37H56V50H61V69M68 69V42H77V69M48 42V63M53 54V63'],
+            [/rose|jubilee|unity/i, 'M50 64Q14 64 27 37Q50 37 50 64Q50 37 73 37Q86 64 50 64ZM37 37Q40 28 50 21Q60 28 63 37M50 65V75M50 71L32 66M50 71L68 66'],
+            [/wildlife|leopard/i, 'M32 60Q50 31 68 60Q77 77 50 69Q23 77 32 60Z M21 45a5 7 0 1 0 10 0a5 7 0 1 0-10 0M36 34a5 8 0 1 0 10 0a5 8 0 1 0-10 0M54 34a5 8 0 1 0 10 0a5 8 0 1 0-10 0M69 45a5 7 0 1 0 10 0a5 7 0 1 0-10 0'],
+            [/star|national day/i, 'M50 20L58 39L79 41L63 55L68 75L50 64L32 75L37 55L21 41L42 39Z']
+        ];
 
         function Coin(product) {
-            const example = examples.get(String(product.material).trim().toLowerCase());
-            if (!example) return `<div class="bx-coin-photo">${rosette}</div>`;
-            return `
-                <div class="bx-coin-photo">
-                    <a href="${example.source}" target="_blank" rel="noopener noreferrer"
-                       title="Illustrative coin · ${example.credit}">
-                        <img src="${example.src}" data-original="${example.original || ''}"
-                             decoding="async" referrerpolicy="no-referrer"
-                             alt="Illustrative coin, not the listed item. Photo credits: ${example.credit}">
-                    </a>
-                </div>`;
+            const name = String(product.name || '');
+            const design = motifs.find(([pattern]) => pattern.test(name));
+            const initials = name.replace(/\b(?:gold|golden|silver|bronze|coin|commemorative|collectible|\d+)\b/gi, '')
+                .trim().split(/\s+/).map(word => word[0]).join('').slice(0, 3).toUpperCase();
+            const badge = escapeHTML(initials || 'B');
+            const metal = /^(gold|bronze)$/i.test(product.material) ? product.material.toLowerCase() : 'silver';
+            return `<div class="bx-coin-photo">
+                <svg class="bx-medal bx-${metal}" viewBox="0 0 100 100" role="img"
+                     aria-label="Illustration for ${escapeHTML(name)}">
+                    <title>Illustration for ${escapeHTML(name)}</title>
+                    <g fill="none" stroke="currentColor">
+                        <circle cx="50" cy="50" r="47" stroke-width="3" stroke-dasharray="1 1.5"/>
+                        <circle cx="50" cy="50" r="44"/>
+                        ${design ? `<path d="${design[1]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+                    </g>
+                    <g fill="currentColor" text-anchor="middle" font-family="Georgia,serif">
+                        <text x="50" y="${design ? 18 : 56}" font-size="${design ? 8 : 22}" letter-spacing="1">${badge}</text>
+                        <text x="50" y="86" font-size="9" letter-spacing="1">${escapeHTML(product.year)}</text>
+                    </g>
+                </svg></div>`;
         }
-
-        document.addEventListener('error', event => {
-            const image = event.target;
-            if (image.matches?.('#biddix-app .bx-coin-photo img')) {
-                if (image.dataset.original) {
-                    const original = image.dataset.original;
-                    delete image.dataset.original;
-                    image.src = original;
-                } else {
-                    image.closest('.bx-coin-photo').innerHTML = rosette;
-                }
-            }
-        }, true);
 
         // Standalone demos have no storefront at /products/... .
         // An embedded store can opt into relative links with storefrontOrigin.
@@ -259,7 +249,7 @@
 
                     <span class="bx-availability">
                         ${escapeHTML(
-                            product.stock ||
+                            product.availability_status ||
                             'Availability unconfirmed'
                         )}
                     </span>
@@ -572,10 +562,23 @@
 
 
         function webSources(message) {
-            const links = (message.sources || [])
-                .filter(item => /^https:\/\//i.test(item.url))
-                .map(item => `<a href="${escapeHTML(item.url)}" target="_blank"
-                    rel="noopener noreferrer">${escapeHTML(item.title)}</a>`);
+            // Keep distinct articles from one publisher accessible under one label.
+            const groups = new Map();
+            const seen = new Set();
+            for (const item of message.sources || []) {
+                if (!/^https:\/\//i.test(item.url) || seen.has(item.url)) continue;
+                seen.add(item.url);
+                const label = String(item.title || 'Source').trim().replace(/^www\./i, '');
+                const key = label.toLowerCase();
+                if (!groups.has(key)) groups.set(key, {label, urls: []});
+                groups.get(key).urls.push(item.url);
+            }
+            const links = Array.from(groups.values(), ({label, urls}) => {
+                const anchors = urls.map((url, i) => `<a href="${escapeHTML(url)}" target="_blank"
+                    aria-label="${escapeHTML(label)} source ${i + 1}"
+                    rel="noopener noreferrer">${urls.length > 1 ? '[' + (i + 1) + ']' : escapeHTML(label)}</a>`);
+                return (urls.length > 1 ? escapeHTML(label) + ' ' : '') + anchors.join(' ');
+            });
             if (!links.length) return '';
             // Isolate Google's suggestions from the chat document and session.
             const suggestions = message.search_suggestions
@@ -743,7 +746,8 @@
                 if (!response.ok || (await response.json()).saved !== true) {
                     throw new Error('Feedback failed');
                 }
-                control.textContent = 'Thank you. Your feedback was saved.';
+                control.replaceChildren(status);
+                status.textContent = 'Thank you. Your feedback was saved.';
             } catch {
                 status.textContent = 'Could not save. Please try again. ';
                 buttons.forEach(b => b.disabled = false);
@@ -957,11 +961,7 @@
 
                                 name:
                                     product.name ||
-                                    'Unnamed product',
-
-                                stock:
-                                    product.stock ||
-                                    'Availability unconfirmed'
+                                    'Unnamed product'
                             })
                         )
                         : [];

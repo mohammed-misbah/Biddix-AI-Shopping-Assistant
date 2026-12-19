@@ -48,16 +48,20 @@
   border-radius:4px;
   padding:8px 6px;
   gap:7px}
-.bx-coin-photo img {
+.bx-medal {
   display:block;
   width:92%;
   aspect-ratio:1;
-  object-fit:contain;
-  filter:drop-shadow(0 3px 3px #392d1826)}
-.bx-coin-photo a {
-  display:flex;
-  width:100%;
-  justify-content:center}
+  border-radius:50%;
+  color:#424a49;
+  background:linear-gradient(130deg,#868d89,#fff 38%,#b6bcb9 70%,#eff0ec);
+  box-shadow:0 3px 5px #392d1830,inset 0 0 0 1px #49473466}
+.bx-medal.bx-gold {
+  color:#664712;
+  background:linear-gradient(130deg,#a57932,#fff2bd 38%,#d5ac55 70%,#ffedab)}
+.bx-medal.bx-bronze {
+  color:#57301e;
+  background:linear-gradient(130deg,#915738,#f7d3ad 38%,#c68b63 70%,#ecc097)}
 .bx-rosette {
   width:40px;
   max-width:100%;
@@ -348,9 +352,9 @@
   padding:4px;
   gap:2px;
   flex:none}
-.bx-context .bx-coin-photo img {
+.bx-context .bx-coin-photo .bx-medal {
   width:34px}
-.bx-compare-images .bx-coin-photo img {
+.bx-compare-images .bx-coin-photo .bx-medal {
   max-width:90px}
 .bx-context strong {
   display:block;
