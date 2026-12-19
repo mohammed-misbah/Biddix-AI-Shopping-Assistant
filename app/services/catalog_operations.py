@@ -106,8 +106,17 @@ def calculate(op, items, quantity=1):
     if op in {"purity", "metal_content"} and None in purities:
         return "I can’t compare fine metal content without a verified purity for each coin."
     if op == "price_per_gram":
-        return "\n".join(f"{p['name']} — AED {number(price / w)} per gram of total weight"
-                         for p, price, w in zip(items, prices, weights))
+        rates = [price / weight for price, weight in zip(prices, weights)]
+        details = [f"{p['name']} — AED {number(rate)} per gram of total weight"
+                   for p, rate in zip(items, rates)]
+        if len(items) > 1:
+            winners = [p["name"] for p, rate in zip(items, rates) if rate == min(rates)]
+            if len(winners) == len(items):
+                details.insert(0, "The prices per gram are equal.")
+            else:
+                verb = "has" if len(winners) == 1 else "share"
+                details.insert(0, f"{' and '.join(winners)} {verb} the lowest price per gram.")
+        return "\n".join(details)
     if op == "metal_content":
         metals = {str(p.get("material") or "").lower() for p in items}
         if len(metals) != 1 or not metals <= {"gold", "silver", "platinum", "palladium"}:

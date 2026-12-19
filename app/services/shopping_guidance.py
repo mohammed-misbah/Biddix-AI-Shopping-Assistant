@@ -31,9 +31,17 @@ def prepare_goal(plan, message, turns):
         return
     # Never put model-invented personal information into a recommendation.
     customer = " ".join([t.content for t in turns if t.role == "user"] + [message])
+    # Use an occasion noun, never a raw verb phrase with dates attached.
+    occasions = re.findall(
+        r"\b(?:birthday|anniversary|graduat(?:ion|ing|ed)|wedding|retir(?:ement|ing|ed)|"
+        r"engagement|promotion|housewarming|christmas|eid|diwali)\b", customer, re.I)
+    plan["occasion"] = ""
+    if occasions:
+        event = occasions[-1].lower()
+        plan["occasion"] = ("retirement" if event.startswith("retir") else
+                            "graduation" if event.startswith("graduat") else event)
     for key, pattern in (
         ("interest", None),
-        ("occasion", r"birthday|anniversary|graduation|wedding|retirement|engagement|promotion"),
         ("recipient", r"father|mother|dad|mom|mum|partner|wife|husband|son|daughter|friend|colleague|brother|sister"),
     ):
         value = plan.get(key, "")
@@ -42,9 +50,6 @@ def prepare_goal(plan, message, turns):
             continue
         if pattern is None:
             plan.pop(key, None)
-            continue
-        if key == "occasion" and re.search(r"\bgraduat(?:ing|ed|ion)\b", message, re.I):
-            plan[key] = "graduation"
             continue
         matches = re.findall(r"\b(" + pattern + r")\b", message, re.I)
         plan[key] = matches[-1].lower() if matches else ""
@@ -62,16 +67,18 @@ def gift(plan, item):
     design = str(item.get("description") or "").strip()
     match = re.search(r"(?:featuring|depicting|inspired by|showing) (.+?)[.]?$", design, re.I)
     feature = match[1] if match else subject
+    milestone = f"{person}’s {occasion}" if occasion else "the occasion"
     if interest and plan["intent"] != "recommendation":
-        return (f"The {item['name']} connects {person}’s interest in {interest} with "
-                f"a reminder of this {occasion or 'milestone'}. The artwork draws on {feature}. "
-                "A note about how far they’ve come would make it personal.")
+        return (f"The {item['name']} brings {person}’s interest in {interest} into the gift "
+                f"through {feature}. To mark {milestone}, you could include a note about "
+                "a moment you’re proud of or a memory you share.")
     if plan["intent"] == "recommendation":
         lead = f"I'd choose the {item['name']}{price} for {person}."
         if interest:
-            reason = f"You mentioned {interest}. You could pair the {occasion_text}gift with a note connecting {feature} to that interest."
-        else:
-            reason = f"The {subject} theme gives you a way to connect the {occasion_text}gift to a shared memory."
+            return (f"{lead} The design draws on {feature}, a connection to {person}’s "
+                    f"interest in {interest}. A handwritten note about a favorite shared memory "
+                    f"would make this {occasion_text}gift more personal.")
+        reason = f"The {subject} theme gives you a way to connect the {occasion_text}gift to a shared memory."
         return " ".join(filter(None, (lead, design, reason)))
     motif = plan.get("motif")
     if motif and plan.get("associations") and re.search(
@@ -213,3 +220,21 @@ def alternatives(plan, anchor, filters, catalog):
     )
     order = {p["product_id"]: i for i, p in enumerate(ranked)}
     return sorted(eligible, key=lambda p: (order.get(p["product_id"], len(order)), amount(p)))
+
+def brief_summary(items):
+    if len(items) < 2:
+        return overview(items, recap=True)
+    metals = {p.get("material") for p in items}
+    material = next(iter(metals)) if len(metals) == 1 else None
+    label = f"{material.lower()} coins" if material else "coins"
+    years = [p.get("year") for p in items]
+    if all(type(y) is int for y in years):
+        label += f" from {min(years)}"
+        if min(years) != max(years):
+            label += f" to {max(years)}"
+    if all(p.get("currency") == "AED" and amount(p) is not None for p in items):
+        prices = list(map(amount, items))
+        label += f", priced at AED {number(min(prices))}"
+        if min(prices) != max(prices):
+            label += f" to AED {number(max(prices))}"
+    return f"We looked at {len(items)} {label}."

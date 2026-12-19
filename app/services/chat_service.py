@@ -137,9 +137,20 @@ class ChatService:
                         intent["count"] = 1
                 if re.search(r"\b(?:beginner|novice|starting out|first.time collector)\b", message, re.I):
                     intent["beginner"] = True
-                if intent.get("goal") == "recap" and re.search(
-                        r"\b(?:best|pick|recommend|choose|suits?)\b", message, re.I):
-                    intent["pick"] = True
+                recap = re.search(r"\b(?:recap|summar(?:y|ise|ize)|roundup|overview)\b", message, re.I)
+                pick = re.search(r"\b(?:best|pick|recommend|choose|suits?|choice|start with)\b", message, re.I)
+                if previous_products and intent.get("beginner") and pick and not recap and re.search(
+                        r"\b(?:these|those|which one|of them|among them)\b", message, re.I):
+                    intent.update(intent="recommendation", goal=None, count=1, previous_only=True,
+                                  reference_scope="previous_results", referenced_product_ids=[])
+                if intent.get("goal") == "recap":
+                    if pick:
+                        intent["pick"] = True
+                    if intent.get("response_style") in {"brief", "very_brief"} or re.search(
+                            r"\b(?:brief|short|quick|concise|briefly)\b", message, re.I):
+                        intent["brief_recap"] = True
+                        if re.search(r"\b(?:those|these|list|options|coins)\b", message, re.I):
+                            intent["reference_scope"] = "previous_results"
             if intent.get("goal") == "alternative":
                 # A relative price ceiling from the last turn is not a new budget.
                 raw = intent.setdefault("filters", {})
@@ -287,7 +298,7 @@ class ChatService:
             message=answer,
         )
 
-        if mode == "knowledge":
+        if mode == "knowledge" or action == "brief_recap":
             visible_products = []
 
         else:
@@ -456,6 +467,8 @@ class ChatService:
             recent = selected_products if scope == "selected_products" else previous_products
             if not recent and scope != "selected_products":
                 recent = selected_products or ([focused_product] if focused_product else [])
+            if intent.get("brief_recap"):
+                return list(recent), mode, "brief_recap", None
             return list(recent), mode, "none", None
 
         products: list[dict[str, Any]] = []
@@ -691,6 +704,7 @@ class ChatService:
         if intent.get("goal") == "gift" and kind == "product_detail" and len(products) > 1 and not requested_ids:
             return [], mode, "clarify_gift", None
         if kind == "recommendation" and intent.get("beginner") and products:
+            intent["beginner_pool"] = len(products)
             products = self._choose_cheapest(products)
         if kind == "recommendation":
             intent["intent"] = kind

@@ -2,7 +2,7 @@
 
 import re
 
-from app.services.shopping_guidance import amount, gift, no_match, overview
+from app.services.shopping_guidance import amount, brief_summary, gift, no_match, overview
 
 
 def availability(product):
@@ -63,7 +63,7 @@ def render_reply(intent, products):
     if kind == "knowledge":
         return intent.get("answer", "").strip()
     if intent.get("goal") == "recap":
-        summary = overview(products, recap=True)
+        summary = brief_summary(products) if intent.get("brief_recap") else overview(products, recap=True)
         if products and intent.get("pick"):
             chosen = next((p for p in products if p["product_id"] == intent.get("preferred_id")), None)
             chosen = chosen or min(products, key=amount)
@@ -97,6 +97,10 @@ def render_reply(intent, products):
 
     if kind == "recommendation" and intent.get("beginner") and len(products) == 1:
         item = products[0]
+        if intent.get("beginner_pool", 0) > 1:
+            return (f"I'd start with the {item['name']} at {item['currency']} {item['price']}. "
+                    "It’s the lowest-priced option in this selection, so you can try collecting "
+                    f"without spending more up front. {item.get('description') or ''}")
         return (f"I'd start with the {item['name']} at {item['currency']} {item['price']}. "
                 f"{item.get('description') or ''} It lets you start with a single design and "
                 "learn how the metal, finish and artwork affect your preferences before spending more.")
