@@ -12,7 +12,9 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.core.exceptions import RetrievalServiceError
 from app.services.catalog_reply import render_reply
-from app.services.verified_answers import country_values, origin_filter, current_question
+from app.services.verified_answers import (
+    country_values, origin_filter, current_question, design_terms, public_update,
+)
 from app.services.conversation_service import (
     CatalogFilters,
     conversation_service,
@@ -100,7 +102,11 @@ class ChatService:
         gemini_ms = 0.0
         evidence = {}
 
-        if gemini_first:
+        intent = None
+        if public_update(message):
+            products, mode, action, limit = [], "knowledge", "none", None
+            route_name = "public_update"
+        elif gemini_first:
             intent_started = time.perf_counter()
 
             intent = await llm_service.interpret_request(
@@ -110,11 +116,6 @@ class ChatService:
                 selected_products=selected_products,
                 focused_product=focused_product,
             )
-
-            if intent.get("intent") == "knowledge" and current_question(message, intent):
-                intent["answer"], evidence = await llm_service.current_answer(
-                    intent.get("public_question") or message
-                )
 
             intent_ms = (
                 time.perf_counter() - intent_started
@@ -151,20 +152,24 @@ class ChatService:
 
             retrieval_started = time.perf_counter()
 
-            products = await run_in_threadpool(
-                self._legacy_products,
-                message=message,
-                session_id=session_id,
-                route=route,
-                session=session,
-                previous_products=previous_products,
-                selected_products=selected_products,
-                focused_product=focused_product,
-            )
+            if route.mode != "knowledge" and (origin_filter({}, message) or design_terms(message)):
+                intent = {"intent": "product_search", "filters": {}}
+                products = await run_in_threadpool(
+                    self._constrained_products, message, intent, session_id
+                )
+            else:
+                products = await run_in_threadpool(
+                    self._legacy_products,
+                    message=message,
+                    session_id=session_id,
+                    route=route,
+                    session=session,
+                    previous_products=previous_products,
+                    selected_products=selected_products,
+                    focused_product=focused_product,
+                )
 
-            retrieval_ms = (
-                time.perf_counter() - retrieval_started
-            ) * 1000
+            retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
 
             mode = route.mode
             action = route.product_action
@@ -196,7 +201,13 @@ class ChatService:
             mode=mode,
         )
 
-        if gemini_first:
+        if mode == "knowledge" and current_question(message, intent or {}):
+            started_search = time.perf_counter()
+            answer, evidence = await llm_service.current_answer(
+                (intent or {}).get("public_question") or message
+            )
+            gemini_ms = intent_ms + (time.perf_counter() - started_search) * 1000
+        elif intent is not None:
             answer = (
                 "Which coin do you mean? You can give its name or list number."
                 if action == "clarify_stock" else render_reply(intent, products)
@@ -465,14 +476,8 @@ class ChatService:
 
         # Get structured filters from Gemini.
         raw_filters = intent.get("filters") or {}
-        country = origin_filter(raw_filters, message)
-        if country:
-            intent["requested_country"] = country
         filters = self._intent_filters(raw_filters)
-        if country:
-            filters.facets["country"] = country_values(country)
-        if raw_filters.get("required_terms"):
-            filters.facets["required_terms"] = set(raw_filters["required_terms"])
+        self._apply_constraints(message, intent, filters)
 
         # Enforce an explicit upper-price limit
         # even if Gemini forgets to extract it.
@@ -658,6 +663,28 @@ class ChatService:
     # --------------------------------------------------
     # CATALOG AND FILTER HELPERS
     # --------------------------------------------------
+
+    def _constrained_products(self, message, intent, session_id):
+        filters = retrieval_service.extract_filters(query=message)
+        self._apply_constraints(message, intent, filters)
+        products = self._catalog_list(5, filters)
+        conversation_service.set_search_state(
+            session_id=session_id, products=products, filters=filters,
+            semantic_query=message,
+        )
+        return products
+
+    @staticmethod
+    def _apply_constraints(message, intent, filters):
+        raw = intent.setdefault("filters", {})
+        country = origin_filter(raw, message)
+        if country:
+            intent["requested_country"] = country
+            filters.facets["country"] = country_values(country)
+        terms = design_terms(message) or raw.get("required_terms")
+        if terms:
+            raw["required_terms"] = terms
+            filters.facets["required_terms"] = set(terms)
 
     def _catalog_list(
         self,

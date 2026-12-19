@@ -52,6 +52,13 @@ def public_evidence(candidate, answer):
 # Alias normalization is separate from intent classification. These cover
 # common abbreviations; other countries use the planner's canonical name.
 COUNTRIES = {
+    "Japan": ("Japan", "Japanese"),
+    "Canada": ("Canada", "Canadian"),
+    "Australia": ("Australia", "Australian"),
+    "India": ("India", "Indian"),
+    "Germany": ("Germany", "German"),
+    "France": ("France", "French"),
+    "China": ("China", "Chinese"),
     "United States": ("United States", "United States of America", "USA", "U.S.A.", "US", "U.S.", "American"),
     "United Arab Emirates": ("United Arab Emirates", "UAE", "Emirati"),
     "United Kingdom": ("United Kingdom", "UK", "British"),
@@ -70,12 +77,43 @@ def origin_filter(raw, query):
     # Avoid matching the pronoun "us" or a name like "UAE Heritage Coin".
     if re.search(r"\b(?:north|south|latin|central) american\b", query, re.I):
         return ""
-    if re.search(r"\b(?:american|usa|united states|u\.s\.a?)\s+(?:\w+\s+){0,2}coins?\b"
-                 r"|\bcoins? (?:issued |minted )?(?:from|in|by) (?:the )?(?:usa|united states)\b",
-                 query, re.I) or re.search(r"\bUS coins?\b", query):
-        return "United States"
+    for name, aliases in COUNTRIES.items():
+        for alias in aliases:
+            flags = 0 if alias == "US" else re.I
+            token = re.escape(alias)
+            if re.search(r"\b" + token + r"\s+(?:(?:gold|silver|bronze|collectible|commemorative)\s+){0,2}coins?\b"
+                         r"|\bcoins? (?:issued |minted )?(?:from|in|by) (?:the )?" + token + r"(?!\w)",
+                         query, flags):
+                return name
     return ""
 
 
 def country_values(country):
     return {s.lower() for s in COUNTRIES.get(country, (country,))}
+
+
+def design_terms(message):
+    """Recover an explicit motif when the planner omits the constraint."""
+    match = re.search(
+        r"\bcoins?\s+(?:featuring|depicting|showing|portraying)\s+"
+        r"(?:(?:a|an|the)\s+)?([^?.!,;]+)", message, re.I,
+    )
+    if not match:
+        return []
+    motif = re.split(r"\s+(?:under|below|over|above|for|priced|please|from|with)\b",
+                     match[1], maxsplit=1, flags=re.I)[0].strip().lower()
+    if not motif or " or " in motif:
+        return []
+    return [word.removesuffix("s") if word.endswith("s") and not word.endswith(("ss", "us", "is")) else word
+            for word in motif.split(" and ") if word]
+
+
+def public_update(message):
+    """Keep explicit public updates independent of the previous shopping turn."""
+    return current_question(message, {}) and not re.search(
+        r"\b(?:coins?|stock|available|availability|catalog|collection|your|this|that|it|these|those|items?|products?)\b",
+        message, re.I,
+    ) and bool(re.search(
+        r"\b(?:who|president|prime minister|election|weather|news|rates?|spot|market|gold price|silver price)\b",
+        message, re.I,
+    ))

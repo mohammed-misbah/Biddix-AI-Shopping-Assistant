@@ -75,8 +75,11 @@ def test_required_design_and_budget(monkeypatch):
     assert all(p.price < 500 and "dragon" in p.name.lower() for p in result.products)
 
 
-def test_search_answer_and_sources_replace_stale_draft(monkeypatch):
-    question = "Who is the current president of USA?"
+@pytest.mark.parametrize("question,direct", [
+    ("Who is the current president of USA?", True),
+    ("Which team is leading today?", False),
+])
+def test_search_answer_and_sources_replace_stale_draft(monkeypatch, question, direct):
     answer = "Verified test answer."
     evidence = {
         "webSearchQueries": ["current officeholder"],
@@ -84,14 +87,17 @@ def test_search_answer_and_sources_replace_stale_draft(monkeypatch):
         "groundingSupports": [{"segment": {"text": answer}, "groundingChunkIndices": [0]}],
         "searchEntryPoint": {"renderedContent": "<div>Suggestions</div>"},
     }
-    calls = setup_chat(monkeypatch, {"intent": "knowledge", "answer": "As of 2024..."},
-                       {"content": {"parts": [{"text": answer}]}, "groundingMetadata": evidence})
+    replies = [{"content": {"parts": [{"text": answer}]}, "groundingMetadata": evidence}]
+    if not direct:
+        replies.insert(0, {"intent": "knowledge", "answer": "As of 2024..."})
+    calls = setup_chat(monkeypatch, *replies)
     response = ask(question)
     assert response.answer == answer and not response.products
     assert response.sources[0].url == "https://example.org/office"
     assert response.search_suggestions == "<div>Suggestions</div>"
-    assert "tools" not in calls[0] and calls[1]["tools"] == [{"googleSearch": {}}]
-    assert today() in calls[1]["contents"][0]["parts"][0]["text"]
+    assert len(calls) == (1 if direct else 2)
+    assert calls[-1]["tools"] == [{"googleSearch": {}}]
+    assert today() in calls[-1]["contents"][0]["parts"][0]["text"]
     assert conversation_service.get_history("demo")[-1].content == answer
 
 
@@ -117,3 +123,33 @@ def test_stable_knowledge_stays_one_call(monkeypatch):
     calls = setup_chat(monkeypatch, {"intent": "knowledge", "answer": "A themed coin."})
     assert ask("What is a commemorative coin?").answer == "A themed coin."
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("flag", ["0", "1"])
+def test_demo_sequence_without_planner_constraints(monkeypatch, flag):
+    calls = setup_chat(monkeypatch, *([{"intent": "catalog_list"}] * 3 if flag == "1" else []),
+                       None, None, None)
+    monkeypatch.setenv("BIDDIX_GEMINI_FIRST", flag)
+    for question, keyword in [
+        ("I need American coins.", "United States"),
+        ("Do you have any Japanese coins?", "Japan"),
+        ("Show me coins featuring penguins.", "penguin"),
+    ]:
+        result = ask(question)
+        assert keyword in result.answer and not result.products
+    for question in [
+        "Who is the current president of the USA?",
+        "Who is the current prime minister of the United Kingdom?",
+        "What is the latest gold price in Dubai today?",
+    ]:
+        result = ask(question)
+        assert "couldn't verify" in result.answer and not result.products
+        assert calls[-1]["tools"] == [{"googleSearch": {}}]
+
+
+@pytest.mark.parametrize("flag", ["0", "1"])
+def test_existing_design_not_suppressed(monkeypatch, flag):
+    setup_chat(monkeypatch, {"intent": "catalog_list"})
+    monkeypatch.setenv("BIDDIX_GEMINI_FIRST", flag)
+    result = ask("Show me coins featuring falcons.")
+    assert result.products and all("falcon" in p.name.lower() for p in result.products)
