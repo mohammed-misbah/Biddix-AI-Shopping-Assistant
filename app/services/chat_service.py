@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.exceptions import RetrievalServiceError
+from app.services.catalog_operations import apply_facets, calculate, local_plan, operation
 from app.services.shopping_guidance import prepare_goal, alternatives
 from app.services.catalog_reply import availability, render_reply
 from app.services.verified_answers import (
@@ -104,13 +105,18 @@ class ChatService:
         evidence = {}
 
         intent = None
-        if public_update(message):
+        # Preserve the configured retrieval path for legacy integrations.
+        quick = local_plan(message, previous_products, selected_products, focused_product) if gemini_first else None
+        if not quick and public_update(message):
             products, mode, action, limit = [], "knowledge", "none", None
             route_name = "public_update"
         elif gemini_first:
             intent_started = time.perf_counter()
 
-            intent = await llm_service.interpret_request(
+            if quick and quick["intent"] == "writing":
+                quick = {"intent": "knowledge", "local": True,
+                         "answer": await llm_service.write_note(message, history_text)}
+            intent = quick or await llm_service.interpret_request(
                 user_message=message,
                 conversation_history=history_text,
                 previous_products=previous_products,
@@ -119,6 +125,21 @@ class ChatService:
             )
 
             prepare_goal(intent, message, session.turns[-settings.MAX_TURNS:])
+            if intent["intent"] not in {"knowledge", "unknowns", "availability"}:
+                intent["operation"] = intent.get("operation") or operation(message)
+                if intent.get("operation") == "total" and re.search(r"\bboth\b", message, re.I):
+                    intent["quantity"] = 1
+                if intent.get("different_material") or re.search(
+                        r"\b(?:different|another|other) (?:metal|material)\b", message, re.I):
+                    intent.update(goal="alternative", different_material=True, intent="recommendation")
+                if intent.get("goal") == "gift" and intent["intent"] == "recommendation":
+                    if not re.search(r"\b(?:\d{1,2}|two|three|four|five|some|several|options|suggestions|few)\b", message, re.I):
+                        intent["count"] = 1
+                if re.search(r"\b(?:beginner|novice|starting out|first.time collector)\b", message, re.I):
+                    intent["beginner"] = True
+                if intent.get("goal") == "recap" and re.search(
+                        r"\b(?:best|pick|recommend|choose|suits?)\b", message, re.I):
+                    intent["pick"] = True
             if intent.get("goal") == "alternative":
                 # A relative price ceiling from the last turn is not a new budget.
                 raw = intent.setdefault("filters", {})
@@ -128,6 +149,10 @@ class ChatService:
                         if turn.role != "user":
                             continue
                         ceiling = self._explicit_max_price(turn.content)
+                        inclusive = re.search(r"\b(?:afford|budget(?: is| of)?|up to|at most)\s*(?:aed\s*)?([\d,]+(?:\.\d+)?)", turn.content, re.I)
+                        if ceiling is None and inclusive and inclusive[1].replace(",", "").replace(".", "").isdigit():
+                            raw["max_price"] = float(inclusive[1].replace(",", ""))
+                            break
                         if ceiling is not None:
                             raw["max_price"] = ceiling
                             intent["strict_ceiling"] = ceiling
@@ -218,7 +243,11 @@ class ChatService:
             mode=mode,
         )
 
-        if mode == "knowledge" and current_question(message, intent or {}):
+        if action == "calculate":
+            # The only input to arithmetic is the validated list of catalog records.
+            answer = calculate(intent["operation"], products, intent.get("quantity", 1))
+            gemini_ms = intent_ms
+        elif mode == "knowledge" and not (intent or {}).get("local") and current_question(message, intent or {}):
             started_search = time.perf_counter()
             answer, evidence = await llm_service.current_answer(
                 (intent or {}).get("public_question") or message
@@ -227,7 +256,7 @@ class ChatService:
         elif intent is not None:
             answer = (
                 "Which coin do you mean? You can give its name or list number."
-                if action == "clarify_stock" else render_reply(intent, products)
+                if action in {"clarify_stock", "clarify_gift"} else render_reply(intent, products)
             )
             gemini_ms = intent_ms
         else:
@@ -241,14 +270,14 @@ class ChatService:
             )
             gemini_ms = (time.perf_counter() - gemini_started) * 1000
 
-        # Keep the existing grounding safety check.
-        # The checked answer is saved in Redis.
-        answer = grounding_service.ground_response(
-            answer=answer,
-            products=products,
-            mode=mode,
-            request_id=request_id,
-        )
+        if action != "calculate":
+            # The checked answer is saved in Redis.
+            answer = grounding_service.ground_response(
+                answer=answer,
+                products=products,
+                mode=mode,
+                request_id=request_id,
+            )
 
         message_id = str(uuid.uuid4())
         await run_in_threadpool(
@@ -418,7 +447,12 @@ class ChatService:
         if mode == "knowledge":
             return [], mode, "none", None
 
+        if kind == "unknowns":
+            return ([focused_product] if focused_product else previous_products if len(previous_products) == 1 else []), mode, "none", None
+
         if intent.get("goal") == "recap":
+            if focused_product:
+                intent["preferred_id"] = focused_product["product_id"]
             recent = selected_products if scope == "selected_products" else previous_products
             if not recent and scope != "selected_products":
                 recent = selected_products or ([focused_product] if focused_product else [])
@@ -497,6 +531,13 @@ class ChatService:
             )
             used_previous = bool(products)
 
+        if intent.get("operation") and scope != "named_products":
+            if requested_ids and len({p["product_id"] for p in products}) != len(requested_ids):
+                return [], mode, "calculate", None
+            if not requested_ids and scope in {"none", "selected_products"}:
+                products = selected_products or previous_products
+            return products, mode, "calculate", None
+
         # Get structured filters from Gemini.
         raw_filters = intent.get("filters") or {}
         filters = self._intent_filters(raw_filters)
@@ -558,6 +599,11 @@ class ChatService:
                 and not intent.get("previous_only")):
             anchor = focused_product or (products[0] if len(products) == 1 else None)
             if anchor:
+                if intent.get("different_material"):
+                    old = str(anchor.get("material") or "").lower()
+                    filters.facets.setdefault("exclude_materials", set()).add(old)
+                    if (filters.material or "").lower() == old:
+                        filters.material = None
                 choices = alternatives(intent, anchor, filters, product_service.products)
                 products = choices[:count or 1]
                 conversation_service.set_search_state(
@@ -589,10 +635,12 @@ class ChatService:
 
         # Fetch real catalog products.
         if not products:
-            if (
-                kind == "catalog_list"
-                and not search_query
-            ):
+            if (filters.facets.keys() & {"min_year", "max_year", "any_terms", "materials", "grams"}
+                    and scope != "named_products"):
+                matches = self._catalog_list(len(product_service.products), filters)
+                products = matches[:count or 20]
+                intent["match_count"] = len(matches)
+            elif kind == "catalog_list" and not search_query:
                 products = self._catalog_list(
                     limit=limit,
                     filters=filters,
@@ -615,7 +663,7 @@ class ChatService:
                     )
 
         # Recheck hard constraints at the boundary, including any fallback list.
-        if filters.facets:
+        if filters.facets or filters.material or filters.year or filters.min_price is not None or filters.max_price is not None:
             products = [p for p in products if retrieval_service._passes_filters(p, filters)]
 
         # Final price check applies even when
@@ -638,12 +686,25 @@ class ChatService:
 
             products = verified_products
 
+        if intent.get("operation"):
+            return products, mode, "calculate", None
+        if intent.get("goal") == "gift" and kind == "product_detail" and len(products) > 1 and not requested_ids:
+            return [], mode, "clarify_gift", None
+        if kind == "recommendation" and intent.get("beginner") and products:
+            products = self._choose_cheapest(products)
         if kind == "recommendation":
             intent["intent"] = kind
             products = products[:count or 1]
 
         # New searches clear old selections. Save them before setting focus.
-        if not used_previous and (products or filters.facets or filters.material):
+        refined = intent.get("refinement") or (
+            scope == "previous_results" and not requested_ids
+            and kind in {"follow_up", "product_search", "catalog_list"}
+            and (filters.material or filters.year or filters.facets
+                 or filters.min_price is not None or filters.max_price is not None)
+        )
+        if refined or (not used_previous and (products or filters.facets or filters.material)):
+
             conversation_service.set_search_state(
                 session_id=session_id,
                 products=products,
@@ -724,6 +785,7 @@ class ChatService:
         if terms:
             raw["required_terms"] = terms
             filters.facets["required_terms"] = set(terms)
+        apply_facets(message, raw, filters)
 
     def _catalog_list(
         self,

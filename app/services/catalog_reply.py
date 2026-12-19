@@ -2,7 +2,7 @@
 
 import re
 
-from app.services.shopping_guidance import gift, no_match, overview
+from app.services.shopping_guidance import amount, gift, no_match, overview
 
 
 def availability(product):
@@ -63,7 +63,23 @@ def render_reply(intent, products):
     if kind == "knowledge":
         return intent.get("answer", "").strip()
     if intent.get("goal") == "recap":
-        return overview(products, recap=True)
+        summary = overview(products, recap=True)
+        if products and intent.get("pick"):
+            chosen = next((p for p in products if p["product_id"] == intent.get("preferred_id")), None)
+            chosen = chosen or min(products, key=amount)
+            why = ("it has the lowest listed price in this group" if amount(chosen) == min(map(amount, products))
+                   else "it matches the piece you were exploring most recently")
+            summary += f"\nI'd choose the {chosen['name']} because {why}."
+        return summary
+    if kind == "unknowns":
+        if len(products) != 1:
+            return "Which coin do you mean? Please give its name or list number so I can check what’s missing."
+        item = products[0]
+        missing = [k for k in ("weight", "purity", "year", "country") if item.get(k) in (None, "", "N/A")]
+        if availability(item) == "Availability unconfirmed":
+            missing.append("current stock")
+        missing.extend(["delivery date", "future resale value"])
+        return f"For the {item['name']}, I can't confirm " + ", ".join(missing[:-1]) + " or " + missing[-1] + "."
     if not products:
         country = intent.get("requested_country")
         if country:
@@ -79,8 +95,15 @@ def render_reply(intent, products):
                     "Do you know the coin’s name or denomination?")
         return no_match(intent)
 
+    if kind == "recommendation" and intent.get("beginner") and len(products) == 1:
+        item = products[0]
+        return (f"I'd start with the {item['name']} at {item['currency']} {item['price']}. "
+                f"{item.get('description') or ''} It lets you start with a single design and "
+                "learn how the metal, finish and artwork affect your preferences before spending more.")
     if kind == "comparison":
         return overview(products)
+    if intent.get("goal") == "gift" and len(products) > 1 and kind in {"follow_up", "product_detail"}:
+        return "Which design are you considering as a gift? Please give its name or list number."
     if intent.get("goal") == "gift" and len(products) == 1 and kind in {
             "recommendation", "product_detail", "follow_up", "product_search"}:
         return gift(intent, products[0])
@@ -111,6 +134,8 @@ def render_reply(intent, products):
     # The plan precedes retrieval. Its prose may describe a different coin.
     # Render every catalog claim from the final selection, including the lead.
     lines = []
+    if intent.get("match_count", 0) > len(products):
+        lines.append(f"Showing {len(products)} of {intent['match_count']} matches.")
     if intent.get("alternative_note"):
         lines.append(intent["alternative_note"])
         fields.update(["price", "material", "description"])

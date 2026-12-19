@@ -43,6 +43,9 @@ def prepare_goal(plan, message, turns):
         if pattern is None:
             plan.pop(key, None)
             continue
+        if key == "occasion" and re.search(r"\bgraduat(?:ing|ed|ion)\b", message, re.I):
+            plan[key] = "graduation"
+            continue
         matches = re.findall(r"\b(" + pattern + r")\b", message, re.I)
         plan[key] = matches[-1].lower() if matches else ""
 
@@ -59,6 +62,10 @@ def gift(plan, item):
     design = str(item.get("description") or "").strip()
     match = re.search(r"(?:featuring|depicting|inspired by|showing) (.+?)[.]?$", design, re.I)
     feature = match[1] if match else subject
+    if interest and plan["intent"] != "recommendation":
+        return (f"The {item['name']} connects {person}’s interest in {interest} with "
+                f"a reminder of this {occasion or 'milestone'}. The artwork draws on {feature}. "
+                "A note about how far they’ve come would make it personal.")
     if plan["intent"] == "recommendation":
         lead = f"I'd choose the {item['name']}{price} for {person}."
         if interest:

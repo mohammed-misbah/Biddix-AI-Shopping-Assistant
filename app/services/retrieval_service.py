@@ -8,6 +8,7 @@ from typing import Any
 import faiss
 
 from app.core.config import INDEX_FILE, METADATA_FILE
+from app.services.catalog_operations import facet_matches
 from app.services.conversation_service import CatalogFilters
 from app.services.embedding_service import embedding_service
 from app.services.product_service import product_service
@@ -542,6 +543,11 @@ class RetrievalService:
         for field, requested_values in (
             filters.facets.items()
         ):
+            match = facet_matches(product, field, requested_values)
+            if match is False:
+                return False
+            if match is True:
+                continue
             if field == "required_terms":
                 text = " ".join(str(product.get(key) or "") for key in
                                 ("name", "description", "theme", "category", "region", "era"))
