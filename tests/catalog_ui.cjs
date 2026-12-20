@@ -15,8 +15,8 @@ const {window: w} = new JSDOM(fs.readFileSync('frontend/chat.html', 'utf8'), {
                 return {ok:true, json:async () => ({saved:votes === 2})};
             }
             return {ok:true, json:async () => ({
-                answer:'Catalog', session_id:'demo', message_id:'test',
-                products:coins.map((p, i) => ({...p, availability_status:['Out of stock','In stock'][i]})),
+                answer:'Catalog\n1. **Coin** – AED 350 – Silver – 31.1 grams\n2) Second - Gold — AED1,495\n<note>', session_id:'demo', message_id:'test',
+                products:coins.map((p, i) => ({...p, img:i === 0 ? '/original.png' : undefined, availability_status:['Out of stock','In stock'][i]})),
                 sources:[source, source, {title:'www.Wikipedia.org', url:'https://example.org/other'}]
             })};
         };
@@ -30,17 +30,19 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 50));
     await flush();
     const cards = [...w.document.querySelectorAll('.bx-result')];
     assert.equal(cards.length, coins.length);
-    const designs = cards.map((card, i) => {
-        const svg = card.querySelector('.bx-medal');
-        assert(svg.getAttribute('aria-label').includes(coins[i].name));
+    assert.equal(q('.bx-list b').textContent, 'Coin');
+    assert.equal(q('.bx-list small').textContent, 'Silver · 31.1 grams');
+    assert.equal(q('.bx-list li:last-child strong').textContent, 'AED1,495');
+    assert.equal(q('.bx-notes').textContent, '<note>');
+    assert.equal(q('.bx-notes note'), null);
+    cards.forEach((card, i) => {
+        const tile = card.querySelector('.bx-tile');
+        if (i === 0) assert.equal(tile.querySelector('img').src, 'https://demo.example/original.png');
+        else assert.equal(tile.childElementCount, 0);
         assert.equal(card.querySelector('.bx-availability').textContent.trim(),
             ['Out of stock','In stock'][i] || 'Availability unconfirmed');
-        svg.removeAttribute('aria-label');
-        svg.querySelector('title').remove();
-        return svg.outerHTML;
     });
-    assert.equal(new Set(designs).size, coins.length);
-    const sources = q('.bx-response small');
+    const sources = q('.bx-response > small');
     assert.equal(sources.querySelectorAll('a').length, 2);
     assert.equal(sources.textContent.match(/wikipedia.org/gi).length, 1);
     q('[data-feedback=Yes]').click();
@@ -48,6 +50,6 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 50));
     assert.match(q('.bx-feedback').textContent, /Could not save/);
     q('[data-feedback=Yes]').click();
     await flush();
-    assert.match(q('.bx-feedback [role=status]').textContent, /Your feedback was saved/);
-    console.log('PASS catalog illustrations, availability, grouped sources and feedback');
+    assert.match(q('.bx-feedback [role=status]').textContent, /Thank you for the feedback/);
+    console.log('PASS formatted replies, catalog images, availability, grouped sources and feedback');
 })().finally(() => w.close());
