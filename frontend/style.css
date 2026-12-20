@@ -172,7 +172,6 @@
 .bx-composer button {display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:10px;background:var(--maroon);color:white}
 .bx-composer button:hover {background:var(--deep)}
 .bx-composer button:disabled {background:var(--line);color:#b0a3a6;cursor:default}
-.bx-composer-note {letter-spacing:-.022em;margin-top:9px;text-align:center;font-size:11.5px;line-height:14px;color:var(--muted)}
 .bx-start-over {display:block;margin:5px auto 0}
 @media (max-width:440px) {
   .bx-panel {inset:0;width:100%;height:100%;height:100dvh;border-radius:0}
