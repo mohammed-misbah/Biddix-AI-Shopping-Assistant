@@ -118,6 +118,22 @@
   border:1px solid var(--line);border-radius:8px;
 }
 .bx-tile img {position:absolute;inset:6%;width:88%;height:88%;object-fit:contain}
+.bx-tile {display:grid;place-items:center}
+.bx-tile img + .bx-medal {display:none}
+.bx-medal {
+  display:block;
+  width:92%;
+  aspect-ratio:1;
+  border-radius:50%;
+  color:#424a49;
+  background:linear-gradient(130deg,#868d89,#fff 38%,#b6bcb9 70%,#eff0ec);
+  box-shadow:0 3px 5px #392d1830,inset 0 0 0 1px #49473466}
+.bx-medal.bx-gold {
+  color:#664712;
+  background:linear-gradient(130deg,#a57932,#fff2bd 38%,#d5ac55 70%,#ffedab)}
+.bx-medal.bx-bronze {
+  color:#57301e;
+  background:linear-gradient(130deg,#915738,#f7d3ad 38%,#c68b63 70%,#ecc097)}
 .bx-category {display:block;color:var(--muted);letter-spacing:.12em}
 .bx-result h3 {font:500 24px/1.08 var(--serif);margin:6px 0 7px}
 .bx-result strong {display:block;font-size:15.5px;font-weight:500;margin:11px 0 3px}

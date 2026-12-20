@@ -38,7 +38,11 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 50));
     cards.forEach((card, i) => {
         const tile = card.querySelector('.bx-tile');
         if (i === 0) assert.equal(tile.querySelector('img').src, 'https://demo.example/original.png');
-        else assert.equal(tile.childElementCount, 0);
+        else assert.equal(tile.querySelector('img'), null);
+        const medal = tile.querySelector('.bx-medal');
+        assert.equal(medal.getAttribute('aria-label'), 'Illustration for ' + coins[i].name);
+        assert(medal.classList.contains('bx-' + coins[i].material.toLowerCase()));
+        assert.equal(medal.querySelector('text:last-child').textContent, String(coins[i].year));
         assert.equal(card.querySelector('.bx-availability').textContent.trim(),
             ['Out of stock','In stock'][i] || 'Availability unconfirmed');
     });
